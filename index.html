@@ -1520,17 +1520,26 @@ async function runBrief(){
   finally{ s.busy=false; s.loaded=true; if(current==='agents'||current==='today') renderView(); }
 }
 function maybeAutoBrief(){ if(!agState.brief.loaded && !agState.brief.busy) runBrief(); }
+// News panels start closed; tap the title to open or close. Remembered on this device.
+const newsOpen = store.get('newsOpen',{brief:false,claude:false});
+document.addEventListener('click',e=>{
+  const h=e.target.closest('[data-news-toggle]'); if(!h || e.target.closest('button,a')) return;
+  const k=h.dataset.newsToggle; newsOpen[k]=!newsOpen[k]; store.set('newsOpen',newsOpen);
+  const panel=h.closest('.panel'); if(!panel) return;
+  const body=panel.querySelector('.newsBody'); if(body) body.style.display=newsOpen[k]?'':'none';
+  const ch=h.querySelector('.newsChev'); if(ch) ch.textContent=newsOpen[k]?'▲':'▼';
+});
 function briefHtml(compact){
   const a=AG(), b=briefData, s=agState.brief, isToday=b&&b.date===todayISO();
   const L=a.lang==='ar'?'ar':'en', dir=L==='ar'?'rtl':'ltr';
   const items=b?(b.items||[]):[];
   return `<div class="panel" id="briefPanel">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-      <div><h2>☕ Morning brief</h2><div class="count" style="margin-bottom:6px">${s.busy?'Loading…':b?(isToday?'Today':'From '+fmtDate(b.date))+' · top '+(items.length||8)+' for your work · ready early every morning':'8 news items that matter for your work, ready early every morning'}</div></div>
+      <div data-news-toggle="brief" style="cursor:pointer;flex:1;min-width:0"><h2>☕ Morning brief <span class="newsChev" style="font-size:14px;color:var(--ink-soft)">${newsOpen.brief?'▲':'▼'}</span></h2><div class="count" style="margin-bottom:6px">${s.busy?'Loading…':b?(isToday?'Today':'From '+fmtDate(b.date))+' · top '+(items.length||8)+' for your work · ready early every morning':'8 news items that matter for your work, ready early every morning'}</div></div>
       <div style="display:flex;gap:6px">${compact?`<button class="filebtn" data-nav="agents" style="border-style:solid">All agents</button>`:''}<button class="addbtn" id="briefRun" ${s.busy?'disabled':''}>↻</button></div>
     </div>
     ${s.error?`<p style="color:var(--clay);font-size:13px">${escapeHtml(s.error)}</p>`:''}
-    <div dir="${dir}">${items.map((it,i)=>{ const t=it[L]||it.en||{}; return `<div class="row" style="flex-direction:column;gap:2px">
+    <div class="newsBody" dir="${dir}" style="${newsOpen.brief?'':'display:none'}">${items.map((it,i)=>{ const t=it[L]||it.en||{}; return `<div class="row" style="flex-direction:column;gap:2px">
       <b>${i+1}. ${escapeHtml(t.title||'')}</b>
       <div style="font-size:13.5px">${escapeHtml(t.summary||'')}</div>
       ${t.why?`<div style="font-size:13px;color:var(--ok)">💡 ${escapeHtml(t.why)}</div>`:''}
@@ -1546,9 +1555,10 @@ function anthropicHtml(){
   const link=u=>u?` · <a href="${escapeHtml(u)}" target="_blank" rel="noopener" style="color:var(--sky)">${ar?'اقرأ':'Read'}</a>`:'';
   const empty=!b?(ar?'يظهر بعد أول موجز صباحي.':'Appears after the first morning brief.'):(ar?'لا جديد خلال آخر 14 يوماً.':'Nothing new in the last 14 days.');
   return `<div class="panel" id="anthropicPanel">
-    <h2>🤖 ${ar?'أخبار Anthropic و Claude':'Anthropic & Claude news'}</h2>
-    <div class="count" style="margin-bottom:6px">${ar?'كل التحديثات الرسمية + الميزات الجديدة · يتحدث كل صباح':'Every official update + new features · refreshed every morning'}</div>
-    <div dir="${dir}">
+    <div data-news-toggle="claude" style="cursor:pointer">
+    <h2>🤖 ${ar?'أخبار Anthropic و Claude':'Anthropic & Claude news'} <span class="newsChev" style="font-size:14px;color:var(--ink-soft)">${newsOpen.claude?'▲':'▼'}</span></h2>
+    <div class="count" style="margin-bottom:6px">${(cl.length+off.length)?(cl.length+off.length)+(ar?' تحديثات · ':' updates · '):''}${ar?'اضغط للفتح · يتحدث كل صباح':'Tap to open · refreshed every morning'}</div></div>
+    <div class="newsBody" dir="${dir}" style="${newsOpen.claude?'':'display:none'}">
       ${cl.map(it=>{ const t=it[L]||it.en||{}; return `<div class="row" style="flex-direction:column;gap:2px">
         <b>✨ ${escapeHtml(t.title||'')}</b>
         <div style="font-size:13.5px">${escapeHtml(t.summary||'')}</div>
