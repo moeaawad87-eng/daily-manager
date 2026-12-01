@@ -20,6 +20,9 @@ def get(url, data=None, headers=None):
         print("HTTP", e.code, "from", url.split("?")[0], "-", body.replace(KEY, "***") if KEY else body)
         raise
 
+BRIEF_COUNT = 8   # how many news items the main brief shows
+CLAUDE_COUNT = 5  # how many Claude feature items
+
 topics = [l.strip() for l in open("news-topics.txt", encoding="utf-8") if l.strip() and not l.startswith("#")]
 items, seen = [], set()
 for t in topics:
@@ -56,8 +59,8 @@ prompt = f"""Mohamad is Business Development Manager at The Gardenian For Garden
 later start his own business.
 Here are today's news headlines (JSON): {json.dumps([{k: x[k] for k in ('n','title','source','date')} for x in items], ensure_ascii=False)}
 
-Pick the 3 headlines that matter most for his work and sales (new projects to bid on, market changes, useful tools).
-Prefer UAE news. Return ONLY JSON:
+Pick the {BRIEF_COUNT} headlines that matter most for his work and sales (new projects to bid on, market changes, useful tools).
+Prefer UAE news, and cover different topics instead of the same story twice. Return ONLY JSON:
 {{"picks":[{{"n":number,
   "en":{{"title":"short clear title","summary":"2 short sentences of what happened, based only on the headline","why":"1 sentence: why it matters for Mohamad / The Gardenian"}},
   "ar":{{"title":"...","summary":"...","why":"..."}} }}]}}
@@ -80,7 +83,7 @@ for attempt in range(4):  # retry on network errors AND on a broken JSON answer
         out = json.loads(get(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={KEY}",
                              data=body, headers={"Content-Type": "application/json"}))
         text = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
-        picks = parse_json(text)["picks"][:3]
+        picks = parse_json(text)["picks"][:BRIEF_COUNT]
         break
     except Exception as e:
         print("gemini error (attempt", attempt + 1, "):", e); time.sleep(20)
@@ -118,7 +121,7 @@ def claude_news():
 (quotations, BOQs, reports, emails, small apps). He wants to hear about NEW Claude features and changes as soon as they come out.
 Headlines from the last 7 days (JSON): {json.dumps([{k: x[k] for k in ('n','title','source','date')} for x in heads], ensure_ascii=False)}
 
-Pick up to 3 headlines that announce a real NEW Claude feature, model, product or important change from Anthropic.
+Pick up to {CLAUDE_COUNT} headlines that announce a real NEW Claude feature, model, product or important change from Anthropic.
 Skip opinion pieces, stock/funding news, lawsuits and old features. If nothing is truly new, return an empty list.
 Return ONLY JSON:
 {{"picks":[{{"n":number,
@@ -131,7 +134,7 @@ The "ar" texts are the same content in clear, simple Modern Standard Arabic. Do 
                         data=b2, headers={"Content-Type": "application/json"}))
     t2 = "".join(x.get("text", "") for x in o2["candidates"][0]["content"]["parts"])
     out2 = []
-    for pk in parse_json(t2).get("picks", [])[:3]:
+    for pk in parse_json(t2).get("picks", [])[:CLAUDE_COUNT]:
         n = int(pk.get("n", -1))
         if not 0 <= n < len(heads): continue
         h = heads[n]
