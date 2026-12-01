@@ -64,17 +64,28 @@ Prefer UAE news. Return ONLY JSON:
 The "ar" texts are the same content in clear Modern Standard Arabic. Do not invent facts that are not in the headline."""
 body = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
                    "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}}).encode()
-for attempt in range(3):
+def parse_json(text):
+    """Gemini sometimes wraps the JSON or leaves small mistakes; try a few clean-ups before giving up."""
+    m = re.search(r"\{[\s\S]*\}", text)
+    if not m: raise ValueError("no JSON in reply")
+    raw = m.group(0)
+    for fix in (lambda t: t, lambda t: re.sub(r",\s*([}\]])", r"\1", t)):
+        try: return json.loads(fix(raw))
+        except json.JSONDecodeError: pass
+    return json.loads(raw)  # raise the real error
+
+picks = None
+for attempt in range(4):  # retry on network errors AND on a broken JSON answer
     try:
         out = json.loads(get(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={KEY}",
                              data=body, headers={"Content-Type": "application/json"}))
+        text = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
+        picks = parse_json(text)["picks"][:3]
         break
     except Exception as e:
-        print("gemini error", e); time.sleep(20)
-else:
+        print("gemini error (attempt", attempt + 1, "):", e); time.sleep(20)
+if picks is None:
     sys.exit("Gemini failed")
-text = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
-picks = json.loads(re.search(r"\{[\s\S]*\}", text).group(0))["picks"][:3]
 
 result = {"date": datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d"),
           "generated": datetime.now(timezone.utc).isoformat(timespec="minutes"),
@@ -120,7 +131,7 @@ The "ar" texts are the same content in clear, simple Modern Standard Arabic. Do 
                         data=b2, headers={"Content-Type": "application/json"}))
     t2 = "".join(x.get("text", "") for x in o2["candidates"][0]["content"]["parts"])
     out2 = []
-    for pk in json.loads(re.search(r"\{[\s\S]*\}", t2).group(0)).get("picks", [])[:3]:
+    for pk in parse_json(t2).get("picks", [])[:3]:
         n = int(pk.get("n", -1))
         if not 0 <= n < len(heads): continue
         h = heads[n]
@@ -149,7 +160,7 @@ def anthropic_official():
             oo = json.loads(get(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={KEY}",
                                 data=bb, headers={"Content-Type": "application/json"}))
             tt = "".join(x.get("text", "") for x in oo["candidates"][0]["content"]["parts"])
-            for r, a in zip(rows, json.loads(re.search(r"\{[\s\S]*\}", tt).group(0)).get("ar", [])):
+            for r, a in zip(rows, parse_json(tt).get("ar", [])):
                 r["ar"] = str(a)
         except Exception as e:
             print("translate failed:", e)
