@@ -6,6 +6,10 @@
 <title>Mohamad Daily Manager</title>
 <link rel="manifest" href="manifest.json">
 <script>
+// Offline support: sw.js keeps a copy of the app so it opens without internet.
+if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')) navigator.serviceWorker.register('sw.js').catch(function(){});
+</script>
+<script>
 // "Install app" button: Chrome/Edge offer to install the app in its own window with a desktop icon
 window.__bip=null;
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__bip=e;var b=document.getElementById('installAppBtn');if(b)b.style.display='block';});
@@ -225,6 +229,8 @@ let data = {
   surveys: store.get('surveys', []),
   scratch: store.get('scratch', ['']),
   agents: store.get('agents', [{}]),
+  leads: store.get('leads', []),
+  plans: store.get('plans', []),
 };
 const firebaseConfig = {
   apiKey: "AIzaSyBvQ1-8G5H-_YnX3Cvna7i6nwWaykxKU_M",
@@ -234,8 +240,19 @@ const firebaseConfig = {
   messagingSenderId: "510364490724",
   appId: "1:510364490724:web:6862b52337d98a3f5005f1"
 };
+// If the sync library could not load (no internet), run the app from the data saved on this device
+// instead of stopping. Sync starts again by itself once the connection is back.
+const CLOUD_LIB = typeof firebase!=='undefined';
+if(!CLOUD_LIB){
+  const noop=()=>{}, offline=()=>Promise.reject(new Error('You are offline. Try again when you have internet.'));
+  const docStub={get:offline,set:offline,delete:offline,onSnapshot:()=>noop}, colStub={doc:()=>docStub};
+  window.firebase={initializeApp:noop, firestore:()=>({collection:()=>colStub}),
+    auth:()=>({currentUser:null,onAuthStateChanged:noop,signOut:()=>Promise.resolve(),signInWithEmailAndPassword:offline})};
+}
 firebase.initializeApp(firebaseConfig);
-const SYNC_KEYS = ['tasks','notes','followups','projects','expenses','backgrounds','schedule','surveys','scratch','agents'];
+// Keep a copy of the cloud data on this device, so it opens and saves without internet.
+if(CLOUD_LIB){ try{ firebase.firestore().enablePersistence({synchronizeTabs:true}).catch(()=>{}); }catch(e){} }
+const SYNC_KEYS = ['tasks','notes','followups','projects','expenses','backgrounds','schedule','surveys','scratch','agents','leads','plans'];
 const fsdocs = {}; SYNC_KEYS.forEach(k=>{ fsdocs[k] = firebase.firestore().collection('app').doc(k); });
 let cloudReady=false;
 const syncTimers = {}, applyingRemote = {};
@@ -244,7 +261,7 @@ function save(k){ store.set(k, data[k]); queueCloudSync(k); }
 // so photos (receipts, backgrounds, notes) can push a category over the limit.
 const DOC_LIMIT = 1000000, DOC_WARN = 850000;
 const syncErrors = {};
-const SYNC_NAMES = {tasks:'Tasks',notes:'Notes',followups:'Follow-ups',projects:'Projects',expenses:'Expenses',backgrounds:'Background photos',schedule:'Schedule',surveys:'Site surveys',scratch:'Scratchpad',agents:'AI agents'};
+const SYNC_NAMES = {leads:'Leads',plans:'Day plans',tasks:'Tasks',notes:'Notes',followups:'Follow-ups',projects:'Projects',expenses:'Expenses',backgrounds:'Background photos',schedule:'Schedule',surveys:'Site surveys',scratch:'Scratchpad',agents:'AI agents'};
 function docSize(k){ try{ return new Blob([JSON.stringify({items:data[k]})]).size; }catch(e){ return 0; } }
 function setSyncError(k,msg){ if(msg) syncErrors[k]=msg; else delete syncErrors[k]; if(current==='settings') renderView(); }
 // ---- Photos: each photo / receipt lives in its own cloud document ("blobs"),
@@ -337,7 +354,11 @@ function queueCloudSync(k){
   clearTimeout(syncTimers[k]);
   syncTimers[k] = setTimeout(()=>pushToCloud(k), 600);
 }
-let syncStatus = 'checking';
+let syncStatus = CLOUD_LIB ? 'checking' : 'offline';
+window.addEventListener('online',()=>{
+  if(!CLOUD_LIB){ location.reload(); return; }   // load the sync library now that we are online
+  const u=firebase.auth().currentUser; if(u && !u.isAnonymous && !cloudReady) initCloud();
+});
 let cloudListeners = [];
 // Private sign-in: only the account created in Firebase can read or write the data.
 firebase.auth().onAuthStateChanged(u=>{
@@ -384,9 +405,9 @@ async function initCloud(){
   }catch(e){ syncStatus='unavailable'; syncErrors._load = String(e&&e.message||e).slice(0,160); if(current==='settings') renderView(); }
 }
 
-const views = ['today','agents','calendar','schedule','tasks','followups','projects','surveys','notes','scratch','expenses','settings'];
-const icons = {today:'☀',agents:'✦',calendar:'▦',schedule:'⏰',tasks:'☑',followups:'↻',projects:'◧',surveys:'📐',notes:'▤',scratch:'✎',expenses:'▢',settings:'⚙'};
-const labels = {agents:'AI Agents',followups:'Follow-ups',settings:'Settings',surveys:'Site Surveys',scratch:'Scratchpad'};
+const views = ['today','agents','calendar','schedule','tasks','leads','followups','projects','surveys','notes','scratch','expenses','settings'];
+const icons = {leads:'💼',today:'☀',agents:'✦',calendar:'▦',schedule:'⏰',tasks:'☑',followups:'↻',projects:'◧',surveys:'📐',notes:'▤',scratch:'✎',expenses:'▢',settings:'⚙'};
+const labels = {leads:'Leads',agents:'AI Agents',followups:'Follow-ups',settings:'Settings',surveys:'Site Surveys',scratch:'Scratchpad'};
 let current = (views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'today');
 history.replaceState(null,'','#'+current);
 
@@ -458,6 +479,7 @@ function renderView(){
   if(current==='calendar') return renderCalendar(el);
   if(current==='tasks') return currentTaskId ? renderTaskDetail(el) : renderList(el,'tasks','Tasks','What needs doing');
   if(current==='followups') return renderList(el,'followups','Follow-ups','People and things to chase');
+  if(current==='leads') return renderLeads(el);
   if(current==='projects') return renderProjects(el);
   if(current==='notes') return renderNotes(el);
   if(current==='scratch') return renderScratch(el);
@@ -494,6 +516,102 @@ async function fetchWeather(){
 fetchWeather();
 setInterval(fetchWeather, 3600000);
 
+
+// ---------- Day plan: pick today's tasks in the morning, close the day in the evening ----------
+let planMode = null; // null | 'edit' | 'wrap'
+const PLAN_MINS = [15,30,45,60,90,120,180,240];
+function fmtMins(m){ m=Math.round(m||0); const h=Math.floor(m/60), r=m%60; return h?(r?`${h}h ${r}m`:`${h}h`):`${r}m`; }
+function addDaysISO(iso,n){ const d=new Date(iso+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
+function todayPlan(){ return data.plans.find(p=>p.date===todayISO()) || null; }
+function planItemInfo(it){
+  if(String(it.ref).startsWith('lead:')){ const l=data.leads.find(x=>'lead:'+x.id===String(it.ref)); return l?{title:`💼 ${l.next||'Follow up'}: ${l.name}`, done:!!it.done, lead:l}:null; }
+  const t=data.tasks.find(x=>x.id==it.ref); return t?{title:t.title, done:!!t.done, task:t}:null;
+}
+function planCandidates(){
+  const t=todayISO(), plan=todayPlan(), inPlan=new Set((plan?plan.items:[]).map(i=>String(i.ref)));
+  const tasks=data.tasks.filter(x=>!x.done && (inPlan.has(String(x.id)) || (x.due && x.due<=t) || x.priority==='high'))
+    .sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'))
+    .map(x=>({ref:String(x.id), title:x.title, hint:x.due?(x.due<t?'overdue':x.due===t?'due today':fmtDate(x.due)):'high priority', min:x.estimate||30}));
+  const leads=(typeof leadsDueToday==='function'?leadsDueToday():[]).map(l=>({ref:'lead:'+l.id, title:`💼 ${l.next||'Follow up'}: ${l.name}`, hint:'lead', min:15}));
+  return [...tasks,...leads];
+}
+function planHtml(){
+  const plan=todayPlan(), hr=new Date().getHours();
+  const box=(inner,accent)=>`<div class="panel" id="planPanel" style="border-left:4px solid ${accent||'var(--forest)'}">${inner}</div>`;
+  if(planMode==='edit'){
+    const chosen=new Map((plan?plan.items:[]).map(i=>[String(i.ref),i.min]));
+    const cands=planCandidates();
+    return box(`<h2>🗓️ Plan my day</h2><div class="count">Tick what you will really do today and how long each takes. Keep it short: 3 to 5 things.</div>
+      ${cands.length?cands.map(c=>`<div class="row" style="align-items:center"><input type="checkbox" data-pick="${escapeHtml(c.ref)}" ${chosen.has(c.ref)?'checked':''}>
+        <div class="txt" style="flex:1"><b>${escapeHtml(c.title)}</b><p>${escapeHtml(c.hint)}</p></div>
+        <select data-min="${escapeHtml(c.ref)}" style="padding:5px 6px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink)">${PLAN_MINS.map(m=>`<option value="${m}" ${(chosen.get(c.ref)||c.min)==m?'selected':''}>${fmtMins(m)}</option>`).join('')}</select></div>`).join('')
+        :'<div class="empty">Nothing overdue, due today or high priority. Add something below.</div>'}
+      <form class="inline" id="planAdd" style="margin-top:10px"><input type="text" name="title" placeholder="Add something for today…" required><button type="submit">Add</button></form>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div class="count" id="planTotal" style="margin:0"></div>
+        <div style="display:flex;gap:6px"><button class="filebtn" id="planCancel" style="border-style:solid">Cancel</button><button class="addbtn" id="planSave">Save my plan</button></div>
+      </div>`);
+  }
+  if(!plan){
+    return box(`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div><h2>🗓️ Plan my day</h2><div class="count" style="margin:0">Pick today's few important things and how long each takes. Takes 2 minutes.</div></div>
+      <button class="addbtn" id="planStart">Plan my day</button></div>`, 'var(--gold)');
+  }
+  const items=plan.items.map(i=>({...i,info:planItemInfo(i)})).filter(i=>i.info);
+  const done=items.filter(i=>i.info.done), left=items.filter(i=>!i.info.done);
+  const pct=items.length?Math.round(100*done.length/items.length):0;
+  if(plan.closed && planMode!=='wrap'){
+    return box(`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div><h2>✅ Day closed</h2><div class="count" style="margin:0">${done.length} of ${items.length} planned things done${plan.moved?` · ${plan.moved} moved to tomorrow`:''}.${plan.note?` "${escapeHtml(plan.note)}"`:''}</div></div>
+      <button class="filebtn" id="planReopen" style="border-style:solid">Reopen</button></div>`, 'var(--ok)');
+  }
+  if(planMode==='wrap'){
+    return box(`<h2>🌙 Wrap up my day</h2><div class="count">${done.length} of ${items.length} done. Choose what moves to tomorrow.</div>
+      ${done.map(i=>`<div class="row"><span>✅</span><div class="txt"><b style="text-decoration:line-through;color:var(--ink-soft)">${escapeHtml(i.info.title)}</b></div></div>`).join('')}
+      ${left.map(i=>`<div class="row" style="align-items:center"><input type="checkbox" data-move="${escapeHtml(String(i.ref))}" checked><div class="txt"><b>${escapeHtml(i.info.title)}</b><p>Move to tomorrow</p></div></div>`).join('')}
+      <textarea id="planNote" placeholder="How did today go? (optional, one line)" style="width:100%;margin-top:10px;padding:9px 10px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink);font-family:inherit;min-height:54px">${escapeHtml(plan.note||'')}</textarea>
+      <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:10px"><button class="filebtn" id="planCancel" style="border-style:solid">Back</button><button class="addbtn" id="planClose">Close the day</button></div>`, 'var(--plum)');
+  }
+  const minsLeft=left.reduce((s,i)=>s+Number(i.min||0),0);
+  return box(`<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+      <div><h2>🗓️ Today's plan</h2><div class="count" style="margin-bottom:8px">${done.length} of ${items.length} done · ${fmtMins(minsLeft)} of work left</div></div>
+      <div style="display:flex;gap:6px"><button class="filebtn" id="planEdit" style="border-style:solid">Edit</button><button class="addbtn" id="planWrap" ${hr>=17?'':'style="background:var(--paper);color:var(--ink);border:1px solid var(--line)"'}>Wrap up my day</button></div></div>
+    ${bar(pct,'var(--ok)')}
+    <div style="margin-top:6px">${items.map(i=>`<div class="row" style="align-items:center"><input type="checkbox" data-pdone="${escapeHtml(String(i.ref))}" ${i.info.done?'checked':''}>
+      <div class="txt" style="flex:1"><b style="${i.info.done?'text-decoration:line-through;color:var(--ink-soft)':''}">${escapeHtml(i.info.title)}</b></div><div class="meta">${fmtMins(i.min)}</div></div>`).join('')}</div>
+    ${hr>=17&&left.length?`<div class="count" style="margin:8px 0 0;color:var(--plum)">It's evening. Tap "Wrap up my day" to move what's left to tomorrow.</div>`:''}`);
+}
+function bindPlan(el){
+  const p=el.querySelector('#planPanel'); if(!p) return;
+  const t=todayISO(), rerender=()=>{ renderNav(); renderView(); setTimeout(()=>document.getElementById('planPanel')?.scrollIntoView({block:'nearest'}),0); };
+  const on=(id,fn)=>{ const b=p.querySelector('#'+id); if(b) b.onclick=fn; };
+  on('planStart',()=>{ planMode='edit'; rerender(); });
+  on('planEdit',()=>{ planMode='edit'; rerender(); });
+  on('planWrap',()=>{ planMode='wrap'; rerender(); });
+  on('planCancel',()=>{ planMode=null; rerender(); });
+  on('planReopen',()=>{ const pl=todayPlan(); pl.closed=false; save('plans'); planMode=null; rerender(); });
+  const total=()=>{ let m=0, n=0; p.querySelectorAll('[data-pick]').forEach(cb=>{ if(cb.checked){ n++; m+=Number(p.querySelector(`[data-min="${CSS.escape(cb.dataset.pick)}"]`).value); } });
+    const end=new Date(); end.setHours(18,0,0,0); const avail=Math.max(0,(end-new Date())/60000);
+    const tEl=p.querySelector('#planTotal'); if(tEl) tEl.innerHTML=`${n} thing${n===1?'':'s'} · ${fmtMins(m)} planned${avail?` · about ${fmtMins(avail)} left until 6 pm`:''}${avail&&m>avail?' <b style="color:var(--clay)">(too much — drop something)</b>':''}`; };
+  p.querySelectorAll('[data-pick],[data-min]').forEach(x=>x.onchange=total); total();
+  const add=p.querySelector('#planAdd'); if(add) add.onsubmit=e=>{ e.preventDefault(); const title=new FormData(e.target).get('title');
+    const id=Date.now(); data.tasks.push({id,title,note:'',tag:'work',priority:'',due:t,done:false}); save('tasks');
+    const pl=storePicks(); pl.items.push({ref:String(id),min:30}); save('plans'); rerender(); };
+  // Saves what is ticked right now (also used before adding a new item, so ticks are not lost).
+  function storePicks(){ const items=[]; p.querySelectorAll('[data-pick]').forEach(cb=>{ if(cb.checked){ const ref=cb.dataset.pick, min=Number(p.querySelector(`[data-min="${CSS.escape(ref)}"]`).value);
+      const old=(todayPlan()||{items:[]}).items.find(i=>String(i.ref)===ref); items.push({ref,min,done:old?!!old.done:false});
+      const task=data.tasks.find(x=>String(x.id)===ref); if(task) task.estimate=min; } });
+    let pl=todayPlan(); if(!pl){ pl={date:t,items:[]}; data.plans.push(pl); } pl.items=items; pl.closed=false;
+    data.plans=data.plans.filter(x=>x.date>=addDaysISO(t,-60)); save('tasks'); return pl; }
+  on('planSave',()=>{ storePicks(); save('plans'); planMode=null; rerender(); });
+  p.querySelectorAll('[data-pdone]').forEach(cb=>cb.onchange=()=>{ const pl=todayPlan(), it=pl.items.find(i=>String(i.ref)===cb.dataset.pdone), info=planItemInfo(it);
+    if(info.task){ toggleTask(info.task.id); } else { it.done=!it.done; save('plans'); } rerender(); });
+  on('planClose',()=>{ const pl=todayPlan(), tmr=addDaysISO(t,1); let moved=0;
+    p.querySelectorAll('[data-move]').forEach(cb=>{ if(!cb.checked) return; const info=planItemInfo(pl.items.find(i=>String(i.ref)===cb.dataset.move)); if(!info) return;
+      if(info.task){ info.task.due=tmr; moved++; } else if(info.lead){ info.lead.nextDate=tmr; moved++; } });
+    pl.closed=true; pl.moved=moved; pl.note=(p.querySelector('#planNote')||{}).value||''; save('plans'); save('tasks'); save('leads'); planMode=null; rerender(); });
+}
+
 let todayFilter = 'all';
 let selectedStat = null;
 function renderToday(el){
@@ -510,6 +628,7 @@ function renderToday(el){
     {v:'tasks', label:'Tasks', icon:'☑', count:data.tasks.filter(x=>!x.done).length, c:'#5A82D6'},
     {v:'schedule', label:'Schedule', icon:'⏰', count:data.schedule.length, c:'#5BB085'},
     {v:'notes', label:'Notes', icon:'▤', count:data.notes.length, c:'#E3B955'},
+    {v:'leads', label:'Leads', icon:'💼', count:data.leads.filter(l=>!['won','lost'].includes(l.stage)).length, c:'#C9873E'},
     {v:'projects', label:'Projects', icon:'◧', count:data.projects.filter(p=>p.status==='active').length, c:'#8E71D6'},
     {v:'surveys', label:'Site Surveys', icon:'📐', count:data.surveys.length, c:'#E0806F'},
     {v:'followups', label:'Follow-ups', icon:'↻', count:data.followups.filter(f=>!f.done).length, c:'#58BDB0'},
@@ -533,6 +652,7 @@ function renderToday(el){
     <div class="quickgrid">${quickItems.map(q=>`<button class="qcard" data-nav="${q.v}" style="background:${q.c};${q.dark?'color:#2B3140':''}">
         <div class="qicon">${q.icon}</div><div class="qlabel">${q.label}</div>${q.count!==null?`<div class="qcount">${q.count}</div>`:''}
       </button>`).join('')}</div>
+    ${planHtml()}
     ${aiPanelHtml()}
     ${briefHtml(true)}
     ${anthropicHtml()}
@@ -573,7 +693,7 @@ function renderToday(el){
         </div>`;
       })()}
     </div>`;
-  el.querySelectorAll('input[type=checkbox]').forEach(cb=>cb.onchange=()=>toggleTask(Number(cb.dataset.id)));
+  el.querySelectorAll('input[type=checkbox][data-id]').forEach(cb=>cb.onchange=()=>toggleTask(Number(cb.dataset.id)));
   el.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{ todayFilter=b.dataset.tf; renderView(); });
   el.querySelectorAll('[data-opentask]').forEach(b=>b.onclick=()=>{ currentTaskId=b.dataset.opentask; navigateTo('tasks'); });
   el.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>navigateTo(b.dataset.nav));
@@ -588,6 +708,7 @@ function renderToday(el){
     else if(which==='followups'){ selectedStat=which; navigateTo('followups'); }
     else if(which==='expenses'){ selectedStat=which; navigateTo('expenses'); }
   });
+  bindPlan(el);
   bindAi(el);
   bindBrief(el);
   el.querySelectorAll('#aiPanel [data-nav]').forEach(b=>b.onclick=()=>navigateTo(b.dataset.nav));
@@ -880,6 +1001,110 @@ function projProgress(p){
 }
 function projColor(p){ return p.status==='active'?'var(--ok)':p.status==='hold'?'#E3B955':'var(--ink-soft)'; }
 function bar(pct,color){ return pct==null?'':`<div style="background:var(--line);border-radius:6px;height:7px;overflow:hidden"><div style="width:${pct}%;height:100%;background:${color}"></div></div>`; }
+
+// ---------- Leads pipeline: New → Site visit → Quote sent → Won / Lost ----------
+const LEAD_STAGES = [
+  {k:'new',   label:'New',        c:'#5A82D6'},
+  {k:'visit', label:'Site visit', c:'#E3B955'},
+  {k:'quote', label:'Quote sent', c:'#8E71D6'},
+  {k:'won',   label:'Won',        c:'#3BAA6C'},
+  {k:'lost',  label:'Lost',       c:'#A0A7B4'},
+];
+const stageOf = k => LEAD_STAGES.find(x=>x.k===k) || LEAD_STAGES[0];
+const aed = n => 'AED '+Math.round(Number(n)||0).toLocaleString('en-US');
+const leadOpen = l => !['won','lost'].includes(l.stage);
+let leadFilter = 'open', openLeadId = null;
+function leadsDueToday(){ const t=todayISO(); return data.leads.filter(l=>leadOpen(l) && l.nextDate && l.nextDate<=t); }
+function setLeadStage(l, k){
+  if(l.stage===k) return;
+  if(k==='lost'){ const r=prompt('Why was it lost? (optional — e.g. price, timing, went with another company)', l.lostReason||''); if(r===null) return; l.lostReason=r; }
+  l.stage=k; l.stageDate=todayISO(); (l.history=l.history||[]).push({d:todayISO(),stage:k});
+  if(k==='won' && !data.projects.some(p=>p.name===l.name) && confirm(`Won! Add "${l.name}" to your Projects?`)){
+    data.projects.push({id:Date.now(),name:l.name,status:'active',updates:[],start:todayISO()}); save('projects');
+  }
+  save('leads');
+}
+function renderLeads(el){
+  const L=data.leads, t=todayISO(), month=t.slice(0,7);
+  const open=L.filter(leadOpen), won=L.filter(l=>l.stage==='won'), lost=L.filter(l=>l.stage==='lost');
+  const wonMonth=won.filter(l=>(l.stageDate||'').slice(0,7)===month);
+  const rate=(won.length+lost.length)?Math.round(100*won.length/(won.length+lost.length)):null;
+  const shown = leadFilter==='open'?open:leadFilter==='all'?L:L.filter(l=>l.stage===leadFilter);
+  shown.sort((a,b)=>(a.nextDate||'9999').localeCompare(b.nextDate||'9999'));
+  const ed = openLeadId ? L.find(l=>l.id==openLeadId) : null;
+  const inp = (n,ph,v,type='text',extra='') => `<input type="${type}" name="${n}" placeholder="${ph}" value="${escapeHtml(v==null?'':String(v))}" ${extra} style="flex:1;min-width:120px">`;
+  el.innerHTML = `<div class="eyebrow">LEADS</div><h1 class="title">Leads pipeline</h1>
+    <div class="sub">Every potential job from first call to won or lost. Tap a stage to filter.</div>
+    <div class="stats">
+      <div class="stat" style="--c:var(--sky)"><div class="num">${aed(open.reduce((s,l)=>s+Number(l.value||0),0))}</div><div class="lbl">Open pipeline · ${open.length} lead${open.length===1?'':'s'}</div></div>
+      <div class="stat" style="--c:var(--ok)"><div class="num">${aed(wonMonth.reduce((s,l)=>s+Number(l.value||0),0))}</div><div class="lbl">Won this month · ${wonMonth.length}</div></div>
+      <div class="stat" style="--c:var(--gold)"><div class="num">${rate==null?'–':rate+'%'}</div><div class="lbl">Win rate (${won.length} won, ${lost.length} lost)</div></div>
+      <div class="stat" style="--c:var(--clay)"><div class="num">${leadsDueToday().length}</div><div class="lbl">To chase today</div></div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">
+      ${[{k:'open',label:'All open',c:'var(--forest)'},...LEAD_STAGES,{k:'all',label:'Everything',c:'var(--ink-soft)'}].map(st=>{
+        const list = st.k==='open'?open:st.k==='all'?L:L.filter(l=>l.stage===st.k);
+        const on = leadFilter===st.k;
+        return `<button data-lf="${st.k}" style="border:1px solid ${on?st.c:'var(--line)'};background:${on?st.c:'var(--paper)'};color:${on?'#fff':'var(--ink)'};border-radius:8px;padding:7px 11px;font-size:12.5px;font-weight:600;text-align:left;line-height:1.3">${st.label} <span style="opacity:.8">${list.length}</span>${st.k!=='all'&&st.k!=='lost'?`<br><span style="font-weight:500;font-size:11px;opacity:.85">${aed(list.reduce((s,l)=>s+Number(l.value||0),0))}</span>`:''}</button>`;
+      }).join('')}
+    </div>
+    <div class="panel" id="leadFormPanel">
+      <h2>${ed?'Edit lead':'Add a lead'}</h2><div class="count">${ed?'Change anything and press Save.':'Customer or project, what they want, and what it could be worth.'}</div>
+      <form class="inline" id="leadForm">
+        ${inp('name','Customer / project *',ed&&ed.name,'text','required')}
+        ${inp('value','Value (AED)',ed&&ed.value,'number','min="0" step="100"')}
+        <select name="stage">${LEAD_STAGES.map(st=>`<option value="${st.k}" ${ed&&ed.stage===st.k?'selected':''}>${st.label}</option>`).join('')}</select>
+        ${inp('contact','Contact person',ed&&ed.contact)}
+        ${inp('phone','Phone',ed&&ed.phone,'tel')}
+        ${inp('location','Location / villa',ed&&ed.location)}
+        ${inp('work','Work (pool, irrigation, softscape…)',ed&&ed.work)}
+        ${inp('source','Source (referral, website…)',ed&&ed.source)}
+        ${inp('next','Next step',ed&&ed.next)}
+        <input type="date" name="nextDate" value="${ed&&ed.nextDate||''}" title="Next step date">
+        <button type="submit">${ed?'Save':'Add lead'}</button>${ed?` <button type="button" id="leadCancel" style="background:var(--paper);color:var(--ink);border:1px solid var(--line)">Cancel</button>`:''}
+      </form>
+    </div>
+    <div class="panel">
+      <h2>${leadFilter==='open'?'Open leads':leadFilter==='all'?'All leads':stageOf(leadFilter).label}</h2>
+      <div class="count">Sorted by next step date</div>
+      ${shown.length? shown.map(l=>{ const st=stageOf(l.stage), late=leadOpen(l)&&l.nextDate&&l.nextDate<=t;
+        const wa=(l.phone||'').replace(/[^0-9]/g,'');
+        return `<div class="row" style="flex-direction:column;gap:6px">
+          <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;width:100%">
+            <b style="font-size:14.5px">${escapeHtml(l.name)}</b>
+            <span class="tag" style="background:${st.c};color:#fff">${st.label}</span>
+            ${l.value?`<span style="font-weight:700;color:var(--ink)">${aed(l.value)}</span>`:''}
+            <span class="meta">${l.stageDate?'since '+fmtDate(l.stageDate):''}</span>
+          </div>
+          ${[l.contact&&'👤 '+escapeHtml(l.contact), l.location&&'📍 '+escapeHtml(l.location), l.work&&'🌿 '+escapeHtml(l.work), l.source&&'via '+escapeHtml(l.source)].filter(Boolean).length?`<div style="font-size:12.8px;color:var(--ink-soft)">${[l.contact&&'👤 '+escapeHtml(l.contact), l.location&&'📍 '+escapeHtml(l.location), l.work&&'🌿 '+escapeHtml(l.work), l.source&&'via '+escapeHtml(l.source)].filter(Boolean).join(' · ')}</div>`:''}
+          ${l.next||l.nextDate?`<div style="font-size:13px;${late?'color:var(--clay);font-weight:600':''}">➜ ${escapeHtml(l.next||'Next step')}${l.nextDate?' · '+fmtDate(l.nextDate):''}${late?' · due':''}</div>`:''}
+          ${l.stage==='lost'&&l.lostReason?`<div style="font-size:12.5px;color:var(--ink-soft)">Lost: ${escapeHtml(l.lostReason)}</div>`:''}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <select data-stage="${l.id}" style="padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink);font-size:12.5px">${LEAD_STAGES.map(x=>`<option value="${x.k}" ${x.k===l.stage?'selected':''}>${x.label}</option>`).join('')}</select>
+            ${l.phone?`<a class="del" href="tel:${escapeHtml(l.phone)}">call</a>`:''}
+            ${wa?`<a class="del" href="https://wa.me/${wa}" target="_blank" rel="noopener">WhatsApp</a>`:''}
+            ${l.location?`<a class="del" href="${escapeHtml(wazeLink(l.location))}" target="_blank" rel="noopener">Waze</a>`:''}
+            ${leadOpen(l)?`<button class="del" data-ltask="${l.id}">make task</button>`:''}
+            <button class="del" data-ledit="${l.id}">edit</button>
+            <button class="del" data-ldel="${l.id}">remove</button>
+          </div></div>`; }).join('')
+        : `<div class="empty">${L.length?'No leads in this stage.':'No leads yet. Add your first one above.'}</div>`}
+    </div>`;
+  el.querySelectorAll('[data-lf]').forEach(b=>b.onclick=()=>{ leadFilter=b.dataset.lf; renderView(); });
+  el.querySelectorAll('[data-stage]').forEach(sel=>sel.onchange=()=>{ const l=L.find(x=>x.id==sel.dataset.stage); setLeadStage(l, sel.value); renderNav(); renderView(); });
+  el.querySelectorAll('[data-ledit]').forEach(b=>b.onclick=()=>{ openLeadId=b.dataset.ledit; renderView(); document.getElementById('leadFormPanel').scrollIntoView({behavior:'smooth',block:'start'}); });
+  el.querySelectorAll('[data-ldel]').forEach(b=>b.onclick=()=>{ const l=L.find(x=>x.id==b.dataset.ldel); if(!confirm(`Remove lead "${l.name}"?`)) return; data.leads=L.filter(x=>x!==l); save('leads'); renderNav(); renderView(); });
+  el.querySelectorAll('[data-ltask]').forEach(b=>b.onclick=()=>{ const l=L.find(x=>x.id==b.dataset.ltask);
+    data.tasks.push({id:Date.now(),title:`${l.next||'Follow up'}: ${l.name}`,note:[l.contact,l.phone,l.work].filter(Boolean).join(' · '),tag:'work',priority:'high',due:l.nextDate||todayISO(),done:false,
+      customer:{name:l.contact||'',phone:l.phone||'',location:l.location||'',villa:''}});
+    save('tasks'); renderNav(); b.textContent='task added ✓'; b.disabled=true; });
+  const cancel=el.querySelector('#leadCancel'); if(cancel) cancel.onclick=()=>{ openLeadId=null; renderView(); };
+  el.querySelector('#leadForm').onsubmit=e=>{ e.preventDefault(); const f=Object.fromEntries(new FormData(e.target));
+    f.value = f.value===''?'':Number(f.value);
+    if(ed){ const stage=f.stage; delete f.stage; Object.assign(ed,f); setLeadStage(ed, stage); openLeadId=null; }
+    else { data.leads.push({id:Date.now(),...f,created:t,stageDate:t,history:[{d:t,stage:f.stage}]}); }
+    save('leads'); renderNav(); renderView(); };
+}
 function renderProjects(el){
   if(openProjectId){ const pr=data.projects.find(x=>x.id==openProjectId); if(pr) return renderProjectDetail(el,pr); openProjectId=null; }
   el.innerHTML = `<div class="eyebrow">PROJECTS</div><h1 class="title">Projects</h1><div class="sub">Tap a project to open its page and write updates.</div>
@@ -1382,7 +1607,7 @@ function renderSettings(el){
         <input type="password" name="password" autocomplete="current-password" placeholder="Password" required style="padding:9px 10px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink)">
         <div><button class="addbtn" type="submit">Sign in</button> <span id="signInMsg" style="font-size:12.5px;margin-left:6px;color:var(--clay)"></span></div>
       </form>`
-      :`<div class="count">${syncStatus==='connected'?'Connected — changes sync live across every device signed in to this app.':syncStatus==='checking'?'Connecting…':'Could not reach the cloud database right now — check your internet connection. Your data is still safe locally.'}</div>
+      :`<div class="count">${syncStatus==='connected'?'Connected — changes sync live across every device signed in to this app.':syncStatus==='checking'?'Connecting…':syncStatus==='offline'?'Offline right now. Everything you add is saved on this device and will sync when you are back online.':'Could not reach the cloud database right now — check your internet connection. Your data is still safe locally.'}</div>
       ${firebase.auth().currentUser?`<div style="font-size:12.5px;color:var(--ink-soft)">Signed in as ${escapeHtml(firebase.auth().currentUser.email||'')} · <button class="del" id="signOutBtn" style="text-decoration:underline">Sign out</button></div>`:''}`}
       ${Object.values(syncErrors).map(m=>`<p style="color:var(--clay);font-size:13px;margin-top:8px">⚠ ${escapeHtml(m)}</p>`).join('')}
       ${syncStatus==='connected'?SYNC_KEYS.filter(k=>docSize(k)>DOC_WARN&&!syncErrors[k]).map(k=>`<p style="color:var(--clay);font-size:13px;margin-top:8px">${escapeHtml(SYNC_NAMES[k])} is almost full (${(docSize(k)/1e6).toFixed(2)} of 1 MB). Remove a few photos or receipts soon.</p>`).join(''):''}
