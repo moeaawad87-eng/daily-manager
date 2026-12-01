@@ -1,7 +1,12 @@
 name: Morning brief
 on:
   schedule:
-    - cron: '17 2 * * *'   # every day 06:17 Abu Dhabi time
+    # GitHub often starts scheduled runs hours late, so try several times overnight.
+    # The first run that works makes today's brief; the later ones see it's done and stop.
+    - cron: '23 23 * * *'  # 03:23 Abu Dhabi
+    - cron: '41 0 * * *'   # 04:41 Abu Dhabi
+    - cron: '17 2 * * *'   # 06:17 Abu Dhabi
+    - cron: '53 3 * * *'   # 07:53 Abu Dhabi (backup)
   workflow_dispatch:        # "Run workflow" button to refresh now
 permissions:
   contents: write
@@ -10,12 +15,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Skip if today's brief is already done
+        id: check
+        run: |
+          today=$(TZ=Asia/Dubai date +%F)
+          done=$(python3 -c "import json;print(json.load(open('news.json')).get('date',''))" 2>/dev/null || true)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$done" = "$today" ]; then
+            echo "Brief for $today already made"; echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build today's brief
+        if: steps.check.outputs.skip != '1'
         env:
           TZ: Asia/Dubai
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python3 scripts/morning_brief.py
       - name: Save news.json
+        if: steps.check.outputs.skip != '1'
         run: |
           git config user.name "morning-brief-bot"
           git config user.email "actions@users.noreply.github.com"
