@@ -46,13 +46,36 @@ print(len(items), "headlines from", len(topics), "topics")
 if not items:
     sys.exit("no headlines found")
 
-# pick a free model the same way the app does
+# pick free models the same way the app does; keep a few spares in case one is overloaded (HTTP 503)
 models = json.loads(get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=" + KEY))["models"]
 names = [m["name"].split("/")[-1] for m in models if "generateContent" in m.get("supportedGenerationMethods", [])]
 ok = [n for n in names if n.startswith("gemini-") and "flash" in n and not re.search(r"image|tts|live|audio|thinking|exp|vision|embedding", n)]
-model = ("gemini-flash-lite-latest" if "gemini-flash-lite-latest" in ok else
-         (sorted([n for n in ok if "lite" in n and "preview" not in n]) or sorted(ok))[-1])
-print("model", model)
+stable = [n for n in ok if "preview" not in n]
+MODELS = []
+for n in (["gemini-flash-lite-latest", "gemini-flash-latest"] + sorted([n for n in stable if "lite" in n], reverse=True)
+          + sorted([n for n in stable if "lite" not in n], reverse=True) + sorted(ok, reverse=True)):
+    if n in ok and n not in MODELS: MODELS.append(n)
+if not MODELS:
+    sys.exit("no Gemini flash model available")
+print("models", MODELS[:4])
+
+def gemini(body, rounds=4):
+    """Return Gemini's reply text. Busy (429/503) or empty answers move on to the next model;
+    after a full round of models, wait longer and try again (Gemini spikes usually pass in minutes)."""
+    last = None
+    for r in range(rounds):
+        for m in MODELS[:4]:
+            try:
+                out = json.loads(get(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={KEY}",
+                                     data=body, headers={"Content-Type": "application/json"}))
+                text = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
+                if text.strip(): return text
+                last = ValueError("empty reply")
+            except Exception as e:
+                last = e
+            print("gemini", m, "failed (round", r + 1, "):", last); time.sleep(5)
+        time.sleep(min(60 * 2 ** r, 300))  # 1, 2, 4 min between rounds
+    raise RuntimeError(f"Gemini failed: {last}")
 
 prompt = f"""Mohamad is Business Development Manager at The Gardenian For Garden Services, a landscaping company in Abu Dhabi
 (softscape, hardscape, irrigation, swimming pools, indoor plants, maintenance contracts). He wants to win more projects and
@@ -78,15 +101,14 @@ def parse_json(text):
     return json.loads(raw)  # raise the real error
 
 picks = None
-for attempt in range(4):  # retry on network errors AND on a broken JSON answer
+for attempt in range(3):  # a broken JSON answer gets a fresh try
     try:
-        out = json.loads(get(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={KEY}",
-                             data=body, headers={"Content-Type": "application/json"}))
-        text = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
-        picks = parse_json(text)["picks"][:BRIEF_COUNT]
+        picks = parse_json(gemini(body))["picks"][:BRIEF_COUNT]
         break
+    except RuntimeError:
+        raise
     except Exception as e:
-        print("gemini error (attempt", attempt + 1, "):", e); time.sleep(20)
+        print("bad JSON from Gemini (attempt", attempt + 1, "):", e)
 if picks is None:
     sys.exit("Gemini failed")
 
@@ -130,9 +152,7 @@ Return ONLY JSON:
 The "ar" texts are the same content in clear, simple Modern Standard Arabic. Do not invent facts that are not in the headline."""
     b2 = json.dumps({"contents": [{"parts": [{"text": p2}]}],
                      "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}}).encode()
-    o2 = json.loads(get(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={KEY}",
-                        data=b2, headers={"Content-Type": "application/json"}))
-    t2 = "".join(x.get("text", "") for x in o2["candidates"][0]["content"]["parts"])
+    t2 = gemini(b2, rounds=2)
     out2 = []
     for pk in parse_json(t2).get("picks", [])[:CLAUDE_COUNT]:
         n = int(pk.get("n", -1))
@@ -160,9 +180,7 @@ def anthropic_official():
                   'Return ONLY JSON {"ar":["...", ...]} in the same order: ' + json.dumps([r["en"] for r in rows], ensure_ascii=False))
             bb = json.dumps({"contents": [{"parts": [{"text": pr}]}],
                              "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"}}).encode()
-            oo = json.loads(get(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={KEY}",
-                                data=bb, headers={"Content-Type": "application/json"}))
-            tt = "".join(x.get("text", "") for x in oo["candidates"][0]["content"]["parts"])
+            tt = gemini(bb, rounds=2)
             for r, a in zip(rows, parse_json(tt).get("ar", [])):
                 r["ar"] = str(a)
         except Exception as e:
