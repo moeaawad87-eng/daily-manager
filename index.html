@@ -1819,6 +1819,60 @@ async function geminiAgent(parts,{search=false,json=true}={}){
 const NEWS_URL='https://raw.githubusercontent.com/moeaawad87-eng/daily-manager/main/news.json';
 const NEWS_RUN_URL='https://github.com/moeaawad87-eng/daily-manager/actions/workflows/morning-brief.yml';
 const NEWS_TOPICS_URL='https://github.com/moeaawad87-eng/daily-manager/edit/main/news-topics.txt';
+// Who gets the Morning brief by email every morning. The list is private: it lives in a Gmail draft in your own
+// mailbox (subject below). A scheduled Claude task reads that draft each morning and emails the business news in Arabic.
+// Here you can view and edit the list through the same Google sign-in the Email secretary uses.
+const BRIEF_RCPT_SUBJECT='My Day · Morning brief recipients';
+const BRIEF_RCPT_HEAD=['# Morning brief by email. Do not send this draft; it is the private list.',
+  '# Every morning (about 8:00 AM Dubai) the business news is emailed in Arabic to the addresses below.',
+  '# One email address per line. Delete a line to remove someone. Delete all addresses to stop.'];
+const rcpt={open:false,busy:false,msg:'',draftId:null,list:store.get('briefEmails',null)};
+const isEmail=x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x);
+async function loadRcptDraft(){
+  const l=await gapi('drafts?maxResults=20&q='+encodeURIComponent('subject:"Morning brief recipients"'));
+  for(const d of (l.drafts||[])){
+    const full=await gapi('drafts/'+d.id+'?format=full'); const p=full.message&&full.message.payload||{};
+    const subj=((p.headers||[]).find(h=>h.name.toLowerCase()==='subject')||{}).value||'';
+    if(subj.trim()!==BRIEF_RCPT_SUBJECT) continue;
+    let plain=''; (function walk(x){ if(!x||plain) return; if(x.mimeType==='text/plain'&&x.body&&x.body.data) plain=b64urlDecode(x.body.data); (x.parts||[]).forEach(walk); })(p);
+    return {id:d.id, list:plain.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!x.startsWith('#')&&isEmail(x))};
+  }
+  return {id:null,list:[]};
+}
+async function saveRcptDraft(list){
+  const me=(await gapi('profile')).emailAddress;
+  const text=BRIEF_RCPT_HEAD.concat(list).join('\n');
+  const raw=[`To: ${me}`,`Subject: ${mimeWord(BRIEF_RCPT_SUBJECT)}`,'MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64','',b64utf8(text).replace(/.{76}/g,'$&\r\n')].join('\r\n');
+  const enc=b64utf8(raw).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  if(rcpt.draftId) await gapi('drafts/'+rcpt.draftId,{method:'PUT',body:JSON.stringify({id:rcpt.draftId,message:{raw:enc}})});
+  else rcpt.draftId=(await gapi('drafts',{method:'POST',body:JSON.stringify({message:{raw:enc}})})).id;
+}
+async function openRcpt(){
+  rcpt.open=true; rcpt.busy=true; rcpt.msg='Reading the list from Gmail…'; renderView();
+  try{ await loadGis(); const r=await loadRcptDraft(); rcpt.draftId=r.id; rcpt.list=r.list; store.set('briefEmails',r.list); rcpt.msg=''; }
+  catch(e){ rcpt.msg=e.message; }
+  finally{ rcpt.busy=false; renderView(); }
+}
+async function saveRcpt(text){
+  const list=[...new Set(text.split(/[\s,;]+/).map(x=>x.trim().toLowerCase()).filter(Boolean))];
+  const bad=list.filter(x=>!isEmail(x)); if(bad.length){ rcpt.msg='Not an email address: '+bad.join(', '); renderView(); return; }
+  rcpt.busy=true; rcpt.msg='Saving…'; renderView();
+  try{ await saveRcptDraft(list); rcpt.list=list; store.set('briefEmails',list); rcpt.msg=list.length?'✓ Saved':'✓ Saved · the daily email is now off'; }
+  catch(e){ rcpt.msg=e.message; }
+  finally{ rcpt.busy=false; renderView(); }
+}
+function rcptHtml(){
+  const L=rcpt.list, on=L&&L.length;
+  const line=`📧 ${L==null?'Daily email':on?'Emailed every morning (business news, Arabic) to '+escapeHtml(L.join(', ')):'Daily email is off'} · <button class="del" id="rcptToggle" style="text-decoration:underline;color:var(--sky)">${rcpt.open?'Close':'Manage'}</button>`;
+  if(!rcpt.open) return `<div style="font-size:12.5px;color:var(--ink-soft);margin:2px 0 6px">${line}</div>`;
+  const noGmail=!store.get('gClientId','');
+  return `<div style="font-size:12.5px;color:var(--ink-soft);margin:2px 0 6px">${line}
+    ${noGmail?`<div style="margin-top:6px">Connect Gmail first: open the Email secretary's ⚙ Setup and add your Google Client ID.</div>`:`
+    <div style="margin-top:6px">One address per line. Leave it empty to stop. The list stays private in a Gmail draft in your own mailbox.</div>
+    <textarea id="rcptText" rows="3" style="width:100%;margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink);font-size:13px" ${rcpt.busy?'disabled':''}>${escapeHtml((L||[]).join('\n'))}</textarea>
+    <div style="display:flex;gap:6px;align-items:center;margin-top:6px"><button class="addbtn" id="rcptSave" ${rcpt.busy?'disabled':''}>Save</button><span>${escapeHtml(rcpt.msg)}</span></div>`}</div>`;
+}
 let briefData=store.get('briefCache',null);
 async function runBrief(){
   const s=agState.brief; if(s.busy) return; s.busy=true; s.error=''; if(current==='agents'||current==='today') renderView();
@@ -1850,6 +1904,7 @@ function briefHtml(compact){
       <div style="display:flex;gap:6px">${compact?`<button class="filebtn" data-nav="agents" style="border-style:solid">All agents</button>`:''}<button class="addbtn" id="briefRun" ${s.busy?'disabled':''}>↻</button></div>
     </div>
     ${s.error?`<p style="color:var(--clay);font-size:13px">${escapeHtml(s.error)}</p>`:''}
+    ${compact?'':rcptHtml()}
     <div class="newsBody" dir="${dir}" style="${newsOpen.brief?'':'display:none'}">${items.map((it,i)=>{ const t=it[L]||it.en||{}; return `<div class="row" style="flex-direction:column;gap:2px">
       <b>${i+1}. ${escapeHtml(t.title||'')}</b>
       <div style="font-size:13.5px">${escapeHtml(t.summary||'')}</div>
@@ -1883,6 +1938,8 @@ function anthropicHtml(){
 }
 function bindBrief(el){
   const b=el.querySelector('#briefRun'); if(b) b.onclick=()=>runBrief();
+  const rt=el.querySelector('#rcptToggle'); if(rt) rt.onclick=()=>{ if(rcpt.open){ rcpt.open=false; rcpt.msg=''; renderView(); } else openRcpt(); };
+  const rs=el.querySelector('#rcptSave'); if(rs) rs.onclick=()=>saveRcpt(el.querySelector('#rcptText').value);
   setTimeout(maybeAutoBrief,0);
   el.querySelectorAll('#briefPanel [data-nav]').forEach(x=>x.onclick=()=>navigateTo(x.dataset.nav));
 }
