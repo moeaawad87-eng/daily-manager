@@ -279,6 +279,12 @@ form.inline input,form.inline select{border-radius:12px;padding:10px 12px;backgr
 .qa-preview{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-4px 0 12px;font-size:12.5px;min-height:0}
 .qa-preview:empty{display:none}
 .qa-title{color:var(--ink-soft);margin-right:2px}
+.smart-box{margin-bottom:14px}
+.smart-row{display:flex;align-items:center}
+.smart-row .ios-field{flex:1;background:transparent!important}
+.smart-go{flex:none;width:34px;height:34px;margin-right:8px;border:0;border-radius:50%;background:#007AFF;color:#fff;display:flex;align-items:center;justify-content:center;padding:0}
+.smart-go svg{width:18px;height:18px}
+.smart-box .qa-preview{margin:0;padding:0 14px 12px}
 .qa-chip{background:#EEF2FF;color:#3730A3;border-radius:999px;padding:3px 10px;font-weight:600;font-size:12px}
 .tag.steps{background:var(--cream);color:var(--ink-soft)}
 .tag.steps.all{background:#DCFCE7;color:#166534}
@@ -508,7 +514,9 @@ nav button.active{background:var(--forest);color:#fff}
 .ios-more{flex:none;width:34px;height:34px;border:0;background:none;color:var(--ink-soft);border-radius:50%;display:flex;align-items:center;justify-content:center}
 .ios-more svg{width:19px;height:19px}
 .ios-more:hover{background:var(--fill)}
-@media (hover:none){.ios-more{display:none}}
+@media (hover:none){.ios-more:not(.ios-map){display:none}}
+.ios-map{color:#007AFF}
+.ios-map svg{width:22px;height:22px}
 .ios-empty{padding:22px 16px;text-align:center;display:flex;flex-direction:column;gap:2px}
 .ios-empty b{font-size:17px}.ios-empty span{font-size:15px;color:var(--ink-soft)}
 .ios-link{border:0;background:none;color:var(--forest);font:inherit;font-size:15px;padding:0 16px;margin:-6px 0 14px}
@@ -966,14 +974,13 @@ function closeSheet(now){
 // ---------- New task sheet: one line, smart parsing ----------
 function openQuickAdd(prefill){
   openSheet(`<div class="ios-sheet-bar"><button class="ios-txtbtn" data-x>Cancel</button><b>New Task</b><button class="ios-txtbtn strong" data-ok>Add</button></div>
-    <div class="ios-group" style="margin:6px 0 8px"><input id="qaIn" class="ios-field" placeholder="Call Aya tomorrow 10am #work !high" autocomplete="off" enterkeyhint="done" value="${escapeHtml(prefill||'')}"></div>
+    <div class="ios-group" style="margin:6px 0 8px"><input id="qaIn" class="ios-field" placeholder="Site visit Sunday 9am at Khalifa" autocomplete="off" enterkeyhint="done" value="${escapeHtml(prefill||'')}"></div>
     <div class="qa-preview" id="qaPrev" style="margin:0 4px 10px"></div>
-    <p class="ios-foot">Type a date, time, #work or #personal, !high, "every monday" or +project and it fills itself in.</p>`, sh=>{
+    <p class="ios-foot">Write it like you'd say it: "site visit Monday to M4 Topgolf project", "meeting with Ahmed Tuesday 2pm at Dubai Mall", "go to Nero cafe in Galleria Mall". Meetings and site visits get a reminder 1 hour before; places open in Google Maps.</p>`, sh=>{
     const i=sh.querySelector('#qaIn'); bindQuickPreview(i, sh.querySelector('#qaPrev'));
     const add=()=>{ const v=i.value.trim(); if(!v){ closeSheet(); return; }
-      const q=parseQuick(v);
-      data.tasks.push({id:Date.now(),title:q.title||v,tag:q.tag||'work',priority:q.priority||'',due:q.due||todayISO(),recur:q.recur||'',project:q.project||'',customer:null,visitTime:q.visitTime||'',remindBefore:q.visitTime?'0':'',done:false});
-      save('tasks'); haptic('success'); closeSheet(); renderNav(); renderView(); toast('Added'); };
+      const t=addFromText(v); if(t && !t.due){ t.due=todayISO(); save('tasks'); }
+      haptic('success'); closeSheet(); renderView(); };
     sh.querySelector('[data-ok]').onclick=add; sh.querySelector('[data-x]').onclick=()=>closeSheet();
     i.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); add(); } });
     setTimeout(()=>i.focus(),60);
@@ -1209,7 +1216,9 @@ function iosTaskRow(x){
   else if(x.due && x.due!==t) bits.push(fmtDate(x.due));
   if(x.visitTime) bits.push(fmtTime(x.visitTime));
   if(x.project) bits.push(escapeHtml(x.project));
-  else if(x.customer&&x.customer.location) bits.push(escapeHtml(x.customer.location));
+  else if(x.customer&&x.customer.location && !(x.kind==='visit'||x.kind==='go'||x.kind==='meeting')) bits.push(escapeHtml(x.customer.location));
+  if(x.kind==='visit'||x.kind==='meeting') bits.unshift(x.kind==='visit'?'🏗️ Site visit':'🤝 Meeting');
+  if(x.remindBefore==='60' && !x.done) bits.push('🔔 1h before');
   if(x.tag) bits.push(`<span class="tg ${x.tag}">${x.tag==='work'?'Work':'Personal'}</span>`);
   const st=x.subtasks||[]; if(st.length) bits.push(`${st.filter(s=>s.done).length}/${st.length} steps`);
   return `<div class="ios-task${x.done?' done':''}" data-swipe="${x.id}" data-search="${escapeHtml(x.title)}">
@@ -1218,6 +1227,7 @@ function iosTaskRow(x){
       <button class="ios-check${late?' late':''}${x.priority==='high'?' high':''}" data-check="${x.id}" aria-label="${x.done?'Mark not done':'Complete'}: ${escapeHtml(x.title)}" aria-pressed="${x.done?'true':'false'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 12.5l3.8 3.8L17.5 8.5" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button class="ios-task-main" data-opentask="${x.id}"><span class="t">${escapeHtml(x.title)}</span>${bits.length?`<span class="s">${bits.join(' · ')}</span>`:''}</button>
       ${x.priority==='high'?'<span class="ios-flag" aria-label="High priority">!!</span>':''}
+      ${x.customer&&x.customer.location?`<button class="ios-more ios-map" data-map="${escapeHtml(x.customer.location)}" aria-label="Open ${escapeHtml(x.customer.location)} in Google Maps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6c0 4.5 6 12 6 12s6-7.5 6-12a6 6 0 0 0-6-6zm0 8.3a2.3 2.3 0 1 1 0-4.6 2.3 2.3 0 0 1 0 4.6z" fill="currentColor"/></svg></button>`:''}
       ${x.done?'':`<button class="ios-more" data-snooze="${x.id}" aria-label="Snooze ${escapeHtml(x.title)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7.5" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M12 9.5V13l2.2 1.6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg></button>`}
     </div></div>`;
 }
@@ -1234,6 +1244,7 @@ function bindIosTasks(el){
     else { haptic(); completeTask(b.dataset.check); }
   });
   el.querySelectorAll('.ios-task [data-opentask]').forEach(b=>b.onclick=()=>{ currentTaskId=b.dataset.opentask; navigateTo('tasks'); });
+  el.querySelectorAll('.ios-task [data-map]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); haptic(); openPlace(b.dataset.map); });
   bindSnooze(el); bindSwipe(el);
 }
 
@@ -1260,6 +1271,10 @@ function renderToday(el){
       <button class="ios-search" id="todaySearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.3"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></svg><span>Search</span></button>
       <button class="ios-search-mic" id="todayMic" aria-label="Add a task by voice"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
     </div>
+    <div class="ios-group smart-box">
+      <div class="smart-row"><input id="todayType" class="ios-field" placeholder="Site visit Sunday 9am at Khalifa…" autocomplete="off" enterkeyhint="done" aria-label="Write a meeting, site visit, task or place"><button id="todayTypeGo" class="smart-go" aria-label="Add">${SF.plus}</button></div>
+      <div class="qa-preview" id="todayPrev"></div>
+    </div>
     <div class="ios-tiles">
       ${tile('today','Today',dueToday.length,'#007AFF','<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5" fill="#fff"/><rect x="4" y="5" width="16" height="4.5" rx="2" fill="#B3D4FF"/></svg>')}
       ${tile('overdue','Overdue',overdue.length,'#FF3B30','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5v7M12 17.4v.2" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/></svg>')}
@@ -1284,6 +1299,9 @@ function renderToday(el){
   el.querySelector('#todaySearch').onclick=()=>{ if(typeof openCmd==='function') openCmd(); };
   el.querySelector('#todayMic').onclick=()=>document.getElementById('micBtn')?.click();
   el.querySelector('#todayAdd').onclick=()=>{ haptic(); openQuickAdd(); };
+  const ti=el.querySelector('#todayType'); bindQuickPreview(ti, el.querySelector('#todayPrev'));
+  const tgo=()=>{ const v=ti.value.trim(); if(!v){ ti.focus(); return; } const t=addFromText(v); if(t && !t.due){ t.due=todayISO(); save('tasks'); } haptic('success'); ti.value=''; renderView(); };
+  el.querySelector('#todayTypeGo').onclick=tgo; ti.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); tgo(); } });
   bindIosTasks(el);
   el.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{ haptic(); currentTool=b.dataset.tool; store.set('tool',currentTool); navigateTo('tool'); });
 }
@@ -1387,7 +1405,7 @@ function dowOf(iso){ return new Date(iso+'T00:00:00Z').getUTCDay(); }
 function nextDowISO(w, allowToday){ const t=todayISO(); let n=(w-dowOf(t)+7)%7; if(n===0 && !allowToday) n=7; return addDaysISO(t,n); }
 function parseQuick(raw){
   let s=' '+String(raw||'').replace(/\s+/g,' ')+' ';
-  const out={title:'',due:'',visitTime:'',recur:'',tag:'',priority:'',project:''}, t=todayISO();
+  const out={title:'',due:'',visitTime:'',recur:'',tag:'',priority:'',project:'',kind:'',place:''}, t=todayISO();
   const take=(re,fn)=>{ const m=s.match(re); if(!m) return; if(fn(m)===false) return; s=s.replace(m[0],' '); };
   const dayRe='(sunday|monday|tuesday|wednesday|thursday|friday|saturday)';
   const abbrRe='(sun|mon|tues?|wed|thu(?:rs?)?|fri|sat)';
@@ -1433,18 +1451,78 @@ function parseQuick(raw){
     if(!out.due) take(/\s(?:on\s+|by\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?\b/, m=>ymd(m[1],m[2],m[3]));
   }
   if(!out.due && (out.visitTime || out.recur)) out.due=t;
+  readKindAndPlace(out, s);
+  if(out.kind){ if(!out.tag && out.kind!=='go') out.tag='work'; return out; }
   out.title=s.replace(/\s+/g,' ').trim().replace(/[\s,;-]+(on|at|by|due|and)$/i,'').replace(/^[\s,;-]+|[\s,;-]+$/g,'') || String(raw||'').trim();
   return out;
+}
+// Plain words → what it is and where: "site visit sunday 9am at khalifa", "meeting with Ahmed at Dubai Mall",
+// "I want to go to Nero cafe in Galleria Mall". Runs after dates and times are taken out of the text.
+const KIND_LABEL={visit:'Site visit',meeting:'Meeting',go:'Place'};
+function niceCase(x){ x=String(x||'').trim(); return /[A-Z]/.test(x)?x:x.replace(/\b([a-z])/g,c=>c.toUpperCase()).replace(/\b(In|At|To|Of|The|And|On)\b/g,w=>w.toLowerCase()).replace(/^./,c=>c.toUpperCase()); }
+function readKindAndPlace(out, rest){
+  let r=' '+String(rest||'').replace(/\s+/g,' ').trim()+' ';
+  r=r.replace(/^\s*(?:please\s+)?(?:remind\s+me\s+(?:to|about|of)\s+|(?:i\s*(?:'ve|have)?\s*(?:got|have|has)\s+(?:a\s+|an\s+)?)|i\s+(?:need|want|would\s+like|wanna|plan|am\s+going|'m\s+going)\s+(?:to\s+)?|i\s+will\s+|i'll\s+|there\s+is\s+(?:a\s+)?)/i,' ');
+  r=r.replace(/^\s*(?:a|an)\s+/i,' ');
+  const clean=x=>String(x||'').replace(/^\s*(?:the\s+)/i,'').replace(/[\s,.;!?-]+$/,'').replace(/^[\s,;-]+/,'').trim();
+  let m;
+  if((m=r.match(/^\s*(?:go(?:ing)?|drive|head|take\s+me|navigate)\s+to\s+(.+)$/i))){
+    out.kind='go'; out.place=clean(m[1]); out.title='Go to '+niceCase(out.place); return; }
+  if((m=r.match(/^\s*(?:where\s+is|find|show\s+me|directions?\s+to|map\s+(?:of|to)?)\s+(.+)$/i))){
+    out.kind='go'; out.place=clean(m[1]); out.title='Go to '+niceCase(out.place); return; }
+  if((m=r.match(/\b(site\s*visits?|site\s+inspections?|inspections?|visits?)\b(.*)$/i))){
+    out.kind='visit';
+    const tail=m[2], pm=tail.match(/^\s*(?:at|to|in|for|on)\s+(.+)$/i)||tail.match(/^\s*(.+)$/);
+    out.place=pm?clean(pm[1]):'';
+    const before=clean(r.slice(0,m.index));
+    out.title='Site visit'+(out.place?' · '+niceCase(out.place):'')+(before&&!/^(?:the|a|an|my)$/i.test(before)?' ('+before+')':''); return; }
+  if((m=r.match(/\b(meetings?|meet|appointments?|appt)\b/i))){
+    out.kind='meeting';
+    const after=r.slice(m.index), pm=after.match(/\s(?:at|in)\s+(?!\d)(.+)$/i);
+    out.place=pm?clean(pm[1]):'';
+    let who=clean((pm?after.slice(0,pm.index):after).replace(/^\s*(?:meetings?|meet|appointments?|appt)\b/i,''));
+    who=who.replace(/^(?:up\s+)?with\s+/i,'');
+    out.title=(/^appo|^appt/i.test(m[1])?'Appointment':'Meeting')+(who?' with '+who:'')+(out.place?' · '+niceCase(out.place):''); return; }
+}
+// Turns parsed text into the fields a task needs: kind, place (kept as the task's location) and a 1-hour-before reminder.
+function smartFields(p){
+  const o={kind:p.kind||'', remindBefore:p.kind && p.kind!=='go'?'60':(p.kind==='go'&&p.visitTime?'60':(p.visitTime?'0':''))};
+  if(p.place) o.customer={name:'',phone:'',location:p.place,villa:''};
+  return o;
+}
+// Open a place in Google Maps. Tapping opens it at once; from voice the browser may block it, so a toast offers the link.
+function openPlace(place){
+  const url=mapsLink(place); if(!url) return;
+  let w=null; try{ w=window.open(url,'_blank'); if(w) w.opener=null; }catch(e){}
+  if(!w){ document.querySelectorAll('.toast').forEach(t=>t.remove());
+    const t=document.createElement('div'); t.className='toast';
+    t.innerHTML=`📍 <a href="${escapeHtml(url)}" target="_blank" rel="noopener" style="color:inherit;font-weight:700;text-decoration:underline">Open ${escapeHtml(place)} in Google Maps</a>`;
+    document.body.appendChild(t); setTimeout(()=>t.classList.add('out'),7000); setTimeout(()=>t.remove(),7500); }
+}
+// One place that turns typed or spoken text into a task (or, for "go to …" with no day, straight into Google Maps).
+function addFromText(text, extra){
+  const p=parseQuick(text);
+  if(p.kind==='go' && !p.due && p.place){ openPlace(p.place); return null; }
+  const task={id:Date.now(),title:p.title||String(text).trim(),tag:p.tag||'work',priority:p.priority||'',due:p.due||'',recur:p.recur||'',project:p.project||'',customer:null,visitTime:p.visitTime||'',done:false,...smartFields(p),...(extra||{})};
+  if(task.kind && !task.due) task.due=todayISO();
+  data.tasks.push(task); save('tasks'); renderNav();
+  const rem=task.remindBefore==='60'?' · reminder 1 hour before':'';
+  toast(`Added "${task.title}"${task.due?' · '+(task.due===todayISO()?'today':fmtDate(task.due)):''}${task.visitTime?' at '+fmtTime(task.visitTime):''}${rem}`);
+  return task;
 }
 function quickChips(p, raw){
   if(!raw || !raw.trim()) return '';
   const t=todayISO(), bits=[];
+  if(p.kind) bits.push({visit:'🏗️ Site visit',meeting:'🤝 Meeting',go:'📍 Directions'}[p.kind]);
   if(p.due) bits.push('📅 '+(p.due===t?'Today':p.due===addDaysISO(t,1)?'Tomorrow':new Date(p.due+'T00:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})));
   if(p.visitTime) bits.push('⏰ '+fmtTime(p.visitTime));
   if(p.recur) bits.push('↻ '+p.recur);
   if(p.tag) bits.push('# '+p.tag);
   if(p.priority) bits.push(p.priority==='high'?'❗ High':'🔔 Reminder');
   if(p.project) bits.push('◧ '+escapeHtml(p.project));
+  if(p.place) bits.push('📍 '+escapeHtml(p.place));
+  if(p.kind==='go' && !p.due) bits.push('Opens Google Maps');
+  else if(p.kind) bits.push('🔔 1 hour before'+(p.visitTime?'':' (8 AM if no time)'));
   if(!bits.length) return '';
   return `<span class="qa-title">"${escapeHtml(p.title)}"</span>${bits.map(b=>`<span class="qa-chip">${b}</span>`).join('')}`;
 }
@@ -1741,7 +1819,7 @@ function cmdItems(q){
   q=q.trim(); const ql=q.toLowerCase(), out=[];
   const go=(v,label,icon)=>({icon:icon||icons[v]||'→',label,sub:'Go to',run:()=>{ currentTaskId=null; navigateTo(v); }});
   if(q){ const p=parseQuick(q); const bits=quickChips(p,q).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
-    out.push({icon:'＋',label:`Add task: ${p.title}`,sub:bits.includes('📅')||bits.includes('⏰')||bits.includes('#')?bits.replace(/^".*?"\s*/,''):'Press Enter to add',run:()=>{ addParsedTask(q); }}); }
+    out.push({icon:p.kind==='go'&&!p.due?'📍':'＋',label:p.kind==='go'&&!p.due?`Open in Google Maps: ${p.place}`:`Add ${p.kind?KIND_LABEL[p.kind].toLowerCase():'task'}: ${p.title}`,sub:bits.includes('📅')||bits.includes('⏰')||bits.includes('#')?bits.replace(/^".*?"\s*/,''):'Press Enter to add',run:()=>{ addParsedTask(q); }}); }
   const actions=[
     {icon:'🗓️',label:'Plan my day',sub:'Action',run:()=>{ planMode='edit'; navigateTo('today'); setTimeout(()=>document.getElementById('planPanel')?.scrollIntoView({block:'start'}),50); }},
     {icon:'🌙',label:'Wrap up my day',sub:'Action',run:()=>{ planMode=todayPlan()?'wrap':'edit'; navigateTo('today'); setTimeout(()=>document.getElementById('planPanel')?.scrollIntoView({block:'start'}),50); }},
@@ -1785,11 +1863,7 @@ document.addEventListener('keydown', e=>{ if((e.ctrlKey||e.metaKey) && (e.key===
 
 // One place that turns typed or spoken text into a task.
 function addParsedTask(text, extra){
-  const p=parseQuick(text);
-  const task={id:Date.now(),title:p.title,tag:p.tag||'work',priority:p.priority||'',due:p.due||'',recur:p.recur||'',project:p.project||'',customer:null,visitTime:p.visitTime||'',remindBefore:p.visitTime?'0':'',done:false,...(extra||{})};
-  data.tasks.push(task); save('tasks'); renderNav();
-  toast(`Added "${task.title}"${task.due?' · '+(task.due===todayISO()?'today':fmtDate(task.due)):''}${task.visitTime?' at '+fmtTime(task.visitTime):''}`);
-  renderView(); return task;
+  const task=addFromText(text, extra); renderView(); return task;
 }
 function toast(msg){
   document.querySelectorAll('.toast').forEach(t=>t.remove());
@@ -1812,7 +1886,8 @@ function computeReminders(){
     const at=new Date(`${x.due}T${x.visitTime||'09:00'}:00`).getTime()-Number(x.remindBefore)*60000;
     if(!(at>now)) return;
     const c=x.customer||{}, when=x.visitTime?`${fmtTime(x.visitTime)}${x.due===todayISO()?' today':' · '+fmtDate(x.due)}`:fmtDate(x.due);
-    out.push({key:`t${x.id}-${at}`,at,title:'⏰ '+x.title,body:[when,c.location&&'📍 '+c.location,c.phone&&'📞 '+c.phone].filter(Boolean).join(' · '),url:'#tasks'});
+    const lead={'30':'In 30 min: ','60':'In 1 hour: ','180':'In 3 hours: ','1440':'Tomorrow: ','2880':'In 2 days: '}[String(x.remindBefore)]||'';
+    out.push({key:`t${x.id}-${at}`,at,title:'⏰ '+lead+x.title,body:[when,c.location&&'📍 '+c.location,c.phone&&'📞 '+c.phone].filter(Boolean).join(' · '),url:'#tasks'});
   });
   return out.sort((a,b)=>a.at-b.at).slice(0,300);
 }
@@ -1860,7 +1935,7 @@ async function pullInbox(){
         const p=parseQuick(first.length>120?first.slice(0,117)+'…':first);
         const note=[full!==first||first.length>120?full:'',it.note].filter(Boolean).join('\n\n');
         data.tasks.push({id:base+i,title:p.title,note,tag:p.tag||'work',priority:p.priority||'',due:p.due||todayISO(),recur:p.recur||'',project:p.project||'',
-          customer:null,visitTime:p.visitTime||'',remindBefore:p.visitTime?'0':'',done:false,via:it.source||'shortcut'});
+          customer:null,visitTime:p.visitTime||'',done:false,...smartFields(p),via:it.source||'shortcut'});
       });
       save('tasks'); renderNav(); renderView();
       toast(items.length===1?`Added "${data.tasks[data.tasks.length-1].title}" from Siri / Share`:`Added ${items.length} tasks from Siri / Share`);
@@ -2016,7 +2091,8 @@ function renderList(el,key,title,sub){
     const cn=el.querySelector('#custName'), cp=el.querySelector('#custPhone'), cl=el.querySelector('#custLocation'), cv=el.querySelector('#custVilla');
     const customer = (cn&&(cn.value||cp.value||cl.value||cv.value)) ? {name:cn.value,phone:cp.value,location:cl.value,villa:cv.value} : null;
     const q=parseQuick(f.get('title')), tagSel=f.get('tag');
-    items.push({id:Date.now(),title:q.title,tag:q.tag||tagSel,priority:f.get('priority')||q.priority,due:f.get('due')||q.due,recur:f.get('recur')||q.recur||'',project:f.get('project')||q.project||'',customer,visitTime:f.get('visitTime')||q.visitTime||'',remindBefore:f.get('remindBefore')||(!f.get('visitTime')&&q.visitTime?'0':''),done:false});
+    const sf=key==='tasks'?smartFields(q):{};
+    items.push({id:Date.now(),title:q.title,tag:q.tag||tagSel,priority:f.get('priority')||q.priority,due:f.get('due')||q.due||(sf.kind?todayISO():''),recur:f.get('recur')||q.recur||'',project:f.get('project')||q.project||'',customer:customer||sf.customer||null,visitTime:f.get('visitTime')||q.visitTime||'',remindBefore:f.get('remindBefore')||sf.remindBefore||(!f.get('visitTime')&&q.visitTime?'0':''),kind:sf.kind||'',done:false});
     save(key); e.target.reset(); renderNav(); renderView();
   };
 }
@@ -3436,6 +3512,7 @@ else{
   rec.onresult=(e)=>{
     const text = e.results[0][0].transcript;
     const task = addParsedTask(text);
+    if(!task) return;
     if(!task.due){ task.due=todayISO(); save('tasks'); }
     navigateTo('tasks');
   };
@@ -3457,7 +3534,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==
   if(!act && !shared) return;
   history.replaceState(null,'',location.pathname+location.hash);
   if(shared){ setTimeout(()=>{ const first=shared.split('\n')[0]; const t=addParsedTask(first.length>120?first.slice(0,117)+'…':first, shared!==first?{note:shared}:{});
-    if(!t.due){ t.due=todayISO(); save('tasks'); } navigateTo('tasks'); },300); return; }
+    if(!t) return; if(!t.due){ t.due=todayISO(); save('tasks'); } navigateTo('tasks'); },300); return; }
   if(act==='visit'){ startQuickVisit(); return; }
   if(act==='add'){ navigateTo('tasks'); setTimeout(()=>document.querySelector('#addForm input[name=title]')?.focus(),80); }
   else if(act==='plan'){ planMode=todayPlan()?null:'edit'; navigateTo('today'); setTimeout(()=>document.getElementById('planPanel')?.scrollIntoView({block:'start'}),80); }
@@ -3485,7 +3562,7 @@ function checkNotify(){
     const fireAt = new Date(visitAt.getTime() - Number(x.remindBefore)*60000);
     if(now >= fireAt){
       const when = x.visitTime ? `at ${x.visitTime}` : `on ${fmtDate(x.due)}`;
-      try{ new Notification('Site visit reminder', {body: `${x.title} — ${when}`}); }catch(e){}
+      try{ new Notification(x.kind==='meeting'?'Meeting reminder':x.kind==='visit'?'Site visit reminder':'Reminder', {body: `${x.title} — ${when}${x.customer&&x.customer.location?' · 📍 '+x.customer.location:''}`}); }catch(e){}
       x.notifiedVisit = true; changed=true;
     }
   });
