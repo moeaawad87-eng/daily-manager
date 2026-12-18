@@ -361,6 +361,21 @@ form.inline input,form.inline select{border-radius:12px;padding:10px 12px;backgr
 .cmd-foot{font-size:11.5px;color:var(--ink-soft);padding:8px 14px;border-top:1px solid var(--line)}
 .toast{position:fixed;left:50%;top:calc(18px + env(safe-area-inset-top,0px));transform:translateX(-50%);background:#0F172A;color:#fff;padding:10px 16px;border-radius:12px;font-size:13.5px;z-index:1003;box-shadow:0 10px 30px rgba(15,23,42,.25);transition:opacity .4s;max-width:calc(100vw - 24px)}
 .toast.out{opacity:0}
+.visitcta{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.capbtns{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.capbtn{display:flex;flex-direction:column;align-items:center;gap:4px;padding:16px 8px;border:1px solid var(--line);border-radius:14px;background:var(--cream);color:var(--ink);font-size:24px;cursor:pointer;font-family:inherit}
+.capbtn span{font-size:12.5px;font-weight:600}
+.capbtn:active{transform:scale(.97)}
+.capwrap{align-items:flex-end;padding:0}
+.capsheet{max-width:520px;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
+.capimg{width:100%;max-height:38vh;object-fit:cover;border-radius:12px;margin-top:10px}
+.capinput{width:100%;margin-top:10px;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);font-size:15px;font-family:inherit}
+.recrow{display:flex;gap:10px;align-items:center;margin-top:10px}
+.recbtn{flex:none;padding:11px 16px;border-radius:12px;border:1px solid var(--line);background:var(--cream);color:var(--ink);font-weight:600;font-family:inherit;font-size:14px}
+.recbtn.on{background:#FEE2E2;border-color:#FCA5A5;color:#B91C1C}
+.voicetile{width:140px;height:100px;border-radius:6px;flex:none;background:var(--cream);display:flex;align-items:center;justify-content:center;font-size:30px}
+@media print{ .capbar,.visitcta{display:none !important} audio{display:none} }
+@media (max-width:600px){ .photoitem img,.photoitem .voicetile{width:96px !important;height:80px !important} }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .qa-chip,:root:not([data-theme="light"]) .cmd-it.on{background:#1E1B4B;color:#C7D2FE}
   :root:not([data-theme="light"]) .tl-block.task{background:#1E1B4B;color:#C7D2FE}:root:not([data-theme="light"]) .tl-block.sched{background:#0C2A3D;color:#BAE6FD}}
 :root[data-theme="dark"] .qa-chip,:root[data-theme="dark"] .cmd-it.on{background:#1E1B4B;color:#C7D2FE}
@@ -389,7 +404,7 @@ form.inline input,form.inline select{border-radius:12px;padding:10px 12px;backgr
 
 <script>
 const store = { get(k,d){ try{ const v=localStorage.getItem('mdm_'+k); return v?JSON.parse(v):d; }catch(e){ return d; } },
-  set(k,v){ try{ localStorage.setItem('mdm_'+k, JSON.stringify(v)); }catch(e){} } };
+  set(k,v){ try{ localStorage.setItem('mdm_'+k, JSON.stringify(v)); return true; }catch(e){ return false; } } };
 
 let data = {
   tasks: store.get('tasks', [
@@ -434,7 +449,31 @@ const SYNC_KEYS = ['tasks','notes','followups','projects','expenses','background
 const fsdocs = {}; SYNC_KEYS.forEach(k=>{ fsdocs[k] = firebase.firestore().collection('app').doc(k); });
 let cloudReady=false;
 const syncTimers = {}, applyingRemote = {};
-function save(k){ store.set(k, data[k]); queueCloudSync(k); if(k==='tasks' && typeof queueReminderSync==='function') queueReminderSync(); }
+function save(k){
+  if(k==='tasks') makeQuoteFollowups();
+  markDirty(k, true); store.set(k, data[k]); queueCloudSync(k);
+  if((k==='tasks'||k==='schedule') && typeof queueReminderSync==='function') queueReminderSync();
+}
+// "Dirty" = changed on this device and not yet confirmed by the cloud (for example, added offline on a site visit).
+// When the app next connects, dirty categories are merged into the cloud copy instead of being replaced by it.
+function markDirty(k, on){ const d=store.get('dirty',{}); if(!!d[k]===on) return; if(on) d[k]=Date.now(); else delete d[k]; store.set('dirty',d); }
+// The "base" is a fingerprint of each item as the cloud last had it, so a merge can tell
+// what this device changed (keep it) from what it only has an old copy of (take the cloud's).
+function hashOf(v){ const t=JSON.stringify(v)||''; let h=5381; for(let i=0;i<t.length;i++) h=((h<<5)+h+t.charCodeAt(i))|0; return (h>>>0).toString(36)+t.length.toString(36); }
+const hasIds=a=>Array.isArray(a) && a.every(x=>x && typeof x==='object' && 'id' in x);
+function setBase(k, items){ const b={all:hashOf(items),items:{}}; if(hasIds(items)) items.forEach(x=>{ b.items[x.id]=hashOf(x); }); store.set('base_'+k,b); }
+function mergeLocal(k, remote, local){
+  const base=store.get('base_'+k,null);
+  if(!hasIds(local) || !hasIds(remote)) return (base && hashOf(local)===base.all) ? remote : local;
+  const rMap=new Map(remote.map(x=>[String(x.id),x])), lIds=new Set(local.map(x=>String(x.id))), out=[];
+  local.forEach(x=>{
+    const id=String(x.id), unchanged=base && base.items[id]===hashOf(x);
+    if(!unchanged) out.push(x);                 // added or edited here
+    else if(rMap.has(id)) out.push(rMap.get(id)); // only an old copy here: take the cloud's
+  });
+  remote.forEach(x=>{ const id=String(x.id); if(!lIds.has(id) && !(base && id in base.items)) out.push(x); }); // new elsewhere (skip ones removed here)
+  return out;
+}
 // Firestore refuses any single document over 1 MB. Each category is one document,
 // so photos (receipts, backgrounds, notes) can push a category over the limit.
 const DOC_LIMIT = 1000000, DOC_WARN = 850000;
@@ -460,8 +499,17 @@ function loadBlob(id){
   }).catch(()=>{}).finally(()=>{ delete blobLoading[id]; });
   return blobLoading[id];
 }
+// ---- On-device media (site visit photos and voice notes) waits in IndexedDB, which holds far more than
+// localStorage, until it is uploaded as a blob. Lists keep a short "local:<id>" reference meanwhile.
+const localCache = {};
+function idb(){ return idb.p || (idb.p = new Promise((res,rej)=>{ const r=indexedDB.open('mdm-media',1); r.onupgradeneeded=()=>r.result.createObjectStore('m'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); })); }
+async function idbTx(mode, fn){ const db=await idb(); return new Promise((res,rej)=>{ const tx=db.transaction('m',mode); const out=fn(tx.objectStore('m')); tx.oncomplete=()=>res(out&&out.result); tx.onerror=()=>rej(tx.error); }); }
+async function putLocalMedia(dataUrl){ const id=Date.now().toString(36)+Math.random().toString(36).slice(2,8); await idbTx('readwrite',s=>s.put(dataUrl,id)); localCache[id]=dataUrl; return 'local:'+id; }
+async function localMedia(ref){ const id=ref.slice(6); if(localCache[id]) return localCache[id]; try{ const v=await idbTx('readonly',s=>s.get(id)); if(v) localCache[id]=v; return v||''; }catch(e){ return ''; } }
+function idbDel(id){ idbTx('readwrite',s=>s.delete(id)).catch(()=>{}); }
 // Use in templates: returns the picture now if we have it, otherwise a blank and loads it.
 function img(v){
+  if(typeof v==='string' && v.startsWith('local:')){ const id=v.slice(6); if(localCache[id]) return localCache[id]; localMedia(v).then(x=>{ if(x){ clearTimeout(blobRenderTimer); blobRenderTimer=setTimeout(renderView,60); } }); return BLANK_IMG; }
   if(!isBlobRef(v)) return v||'';
   const id=v.slice(5);
   if(blobCache[id]) return blobCache[id];
@@ -474,6 +522,7 @@ async function resolveBlob(v){
   return blobCache[id]||'';
 }
 async function inlineCopy(v){ // full copy with real pictures, for backups
+  if(typeof v==='string' && v.startsWith('local:')) return await localMedia(v);
   if(isBlobRef(v)) return await resolveBlob(v);
   if(Array.isArray(v)) return Promise.all(v.map(inlineCopy));
   if(v && typeof v==='object'){ const o={}; for(const key in v) o[key]=await inlineCopy(v[key]); return o; }
@@ -488,17 +537,19 @@ function collectRefs(v, out=new Set()){
 async function externalizeImages(k){
   const found=[];
   const walk=(o)=>{ for(const key of Object.keys(o)){ const v=o[key];
-    if(typeof v==='string'){ if(v.startsWith('data:') && v.length>BLOB_MIN) found.push([o,key,v]); }
+    if(typeof v==='string'){ if((v.startsWith('data:') && v.length>BLOB_MIN) || v.startsWith('local:')) found.push([o,key,v]); }
     else if(v && typeof v==='object') walk(v); } };
   if(data[k] && typeof data[k]==='object') walk(data[k]);
   let changed=false, tooBig=0;
-  for(const [obj,key,v] of found){
+  for(const [obj,key,ref] of found){
+    const v = ref.startsWith('local:') ? await localMedia(ref) : ref;
+    if(!v) continue;
     if(v.length > BLOB_MAX){ tooBig++; continue; }
     const id = Date.now().toString(36)+Math.random().toString(36).slice(2,8);
     try{
       await blobsCol().doc(id).set({data:v, created:Date.now()});
       blobCache[id]=v;
-      if(obj[key]===v){ obj[key]='blob:'+id; changed=true; }
+      if(obj[key]===ref){ obj[key]='blob:'+id; changed=true; if(ref.startsWith('local:')) idbDel(ref.slice(6)); }
     }catch(e){ setSyncError('photo_'+k, `A photo in ${SYNC_NAMES[k]||k} did not upload: ${String(e&&e.message||e).slice(0,120)}`); return; }
   }
   setSyncError('photo_'+k, tooBig ? `${tooBig} file${tooBig>1?'s':''} in ${SYNC_NAMES[k]||k} ${tooBig>1?'are':'is'} bigger than 1 MB, so ${tooBig>1?'they stay':'it stays'} on this device only. Use a smaller file or a photo instead.` : '');
@@ -516,12 +567,16 @@ async function pushToCloud(k){
   pushing[k]=true;
   try{
     await externalizeImages(k);
+    if(JSON.stringify(data[k]).includes('"local:')){ pushAgain[k]=false; return; } // media not uploaded yet: try again later
     const size = docSize(k);
     if(size > DOC_LIMIT){
       setSyncError(k, `${SYNC_NAMES[k]||k} is too big to sync (${(size/1e6).toFixed(2)} MB, limit 1 MB). It is saved on this device only. Remove some large files here to sync again.`);
       return;
     }
-    await fsdocs[k].set({items:data[k]});
+    const sent = JSON.parse(JSON.stringify(data[k]));
+    await fsdocs[k].set({items:sent});
+    setBase(k, sent);
+    if(!pushAgain[k]) markDirty(k, false);
     setSyncError(k,'');
     cleanupBlobs(k);
   }catch(err){ setSyncError(k, `${SYNC_NAMES[k]||k} did not sync: ${String(err&&err.message||err).slice(0,140)}`); }
@@ -550,14 +605,19 @@ firebase.auth().onAuthStateChanged(u=>{
 async function cloudSignIn(email, password){
   await firebase.auth().signInWithEmailAndPassword(email, password);
 }
+let dirtyAtLoad = [];
 async function initCloud(){
   try{
+    dirtyAtLoad = [];
     syncStatus='checking';
     for(const k of SYNC_KEYS){
       const snap = await fsdocs[k].get();
       if(snap.exists){
         const remote = snap.data();
-        if(remote && Array.isArray(remote.items)) data[k]=remote.items;
+        if(remote && Array.isArray(remote.items)){
+          if(store.get('dirty',{})[k]){ data[k]=mergeLocal(k, remote.items, data[k]); store.set(k, data[k]); dirtyAtLoad.push(k); }
+          else { data[k]=remote.items; setBase(k, remote.items); }
+        }
       } else {
         // First run after the storage upgrade: this category has no cloud copy yet.
         // Push whatever is already saved on this device so nothing looks lost.
@@ -565,6 +625,7 @@ async function initCloud(){
       }
     }
     cloudReady = true; syncStatus='connected';
+    dirtyAtLoad.forEach(k=>pushToCloud(k)); // send what was added offline
     SYNC_KEYS.forEach(k=>{ lastRefs[k]=collectRefs(data[k]); });
     renderNav(); renderView(); applyBackground();
     // Move photos still stored inside the lists (older data) out to their own documents.
@@ -575,7 +636,10 @@ async function initCloud(){
         const remote = snap.data();
         if(!remote || !Array.isArray(remote.items)) return;
         if(JSON.stringify(remote.items)!==JSON.stringify(data[k])){
-          data[k]=remote.items; store.set(k,remote.items); lastRefs[k]=collectRefs(remote.items);
+          const dirty=!!store.get('dirty',{})[k];
+          data[k]= dirty ? mergeLocal(k, remote.items, data[k]) : remote.items; // keep this device's unsent changes
+          store.set(k,data[k]); setBase(k, remote.items); lastRefs[k]=collectRefs(remote.items);
+          if(dirty) setTimeout(()=>queueCloudSync(k), 0);
           applyingRemote[k]=true; renderNav(); renderView(); applyBackground(); applyingRemote[k]=false;
         }
       }, err=>setSyncError(k, `${SYNC_NAMES[k]||k} stopped syncing: ${String(err&&err.message||err).slice(0,140)}`)));
@@ -1410,10 +1474,82 @@ let remTimer=null;
 function queueReminderSync(){ clearTimeout(remTimer); remTimer=setTimeout(syncReminders,2500); }
 async function syncReminders(){
   const c=remCfg(); if(!c.url||!c.token) return;
+  syncNext();
   const list=computeReminders(), sig=JSON.stringify(list);
   if(store.get('remSig','')===sig) return;
   try{ await remCall('/reminders',{list}); store.set('remSig',sig); store.set('remErr',''); }
   catch(e){ store.set('remErr',String(e.message||e)); }
+}
+// ---- Use it without opening it: Siri, Share sheet and widgets (through the same Cloudflare worker) ----
+function computeNext(){
+  const now=Date.now(), t=todayISO(), end=addDaysISO(t,7), out=[];
+  data.tasks.forEach(x=>{
+    if(x.done || !x.due || x.due>end) return;
+    const timed=!!x.visitTime, at=new Date(`${x.due}T${x.visitTime||'00:00'}:00`).getTime();
+    if(timed && at<now-3600e3) return;
+    out.push({kind:'task',title:x.title,where:(x.customer&&x.customer.location)||'',at,timed,day:x.due});
+  });
+  data.schedule.forEach(s=>{
+    if(!s.date || s.date<t || s.date>end) return;
+    const at=new Date(`${s.date}T${s.start||'00:00'}:00`).getTime();
+    out.push({kind:'meeting',title:s.title,where:s.where||'',at,timed:!!s.start,day:s.date});
+  });
+  return out.sort((a,b)=>a.at-b.at).slice(0,200);
+}
+async function syncNext(){
+  const items=computeNext(), sig=hashOf(items)+todayISO();
+  if(store.get('nextSig','')===sig) return;
+  try{ await remCall('/next',{tz:Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Dubai',items}); store.set('nextSig',sig); }catch(e){}
+}
+// Tasks added by Siri or the Share sheet wait in the worker until the app opens.
+let inboxBusy=false;
+async function pullInbox(){
+  const c=remCfg(); if(!c.url||!c.token||inboxBusy) return; inboxBusy=true;
+  try{
+    const {items}=await remCall('/inbox/take',{});
+    if(items && items.length){
+      const base=Date.now();
+      items.forEach((it,i)=>{
+        const full=String(it.text||'').trim(), first=full.split(/\n/)[0].trim();
+        const p=parseQuick(first.length>120?first.slice(0,117)+'…':first);
+        const note=[full!==first||first.length>120?full:'',it.note].filter(Boolean).join('\n\n');
+        data.tasks.push({id:base+i,title:p.title,note,tag:p.tag||'work',priority:p.priority||'',due:p.due||todayISO(),recur:p.recur||'',project:p.project||'',
+          customer:null,visitTime:p.visitTime||'',remindBefore:p.visitTime?'0':'',done:false,via:it.source||'shortcut'});
+      });
+      save('tasks'); renderNav(); renderView();
+      toast(items.length===1?`Added "${data.tasks[data.tasks.length-1].title}" from Siri / Share`:`Added ${items.length} tasks from Siri / Share`);
+    }
+  }catch(e){} finally{ inboxBusy=false; }
+}
+function shortcutsPanelHtml(){
+  const c=remCfg(), ready=!!(c.url&&c.token), base=(c.url||'').replace(/\/+$/,''), k=encodeURIComponent(c.token||'');
+  const row=(label,val)=>`<div style="display:flex;gap:8px;align-items:center;margin-top:8px"><span style="font-size:12.5px;min-width:96px;color:var(--ink-soft)">${label}</span><input readonly value="${escapeHtml(val)}" style="flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--cream);color:var(--ink);font-size:12px"><button class="filebtn" data-copy="${escapeHtml(val)}" style="border-style:solid">Copy</button></div>`;
+  return `<div class="panel" id="scPanel">
+    <h2>Siri, Share sheet and widget</h2>
+    <div class="count">${ready?'Use these two addresses in the Apple Shortcuts app. Tasks you add by Siri or the Share sheet appear here the next time the app opens.':'Fill in the phone reminders address and key above first. The same worker powers Siri, the Share sheet and the widget.'}</div>
+    ${ready?row('Add a task',`${base}/inbox?format=text&key=${k}`)+row("What's next",`${base}/next?format=text&key=${k}`)+`
+    <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600;font-size:13.5px">Set up "Add task to My Day" (Siri + Share sheet)</summary>
+      <ol style="font-size:13px;line-height:1.55;padding-left:18px;margin:8px 0 0">
+        <li>Open the <b>Shortcuts</b> app → <b>+</b>. Name it <b>Add task to My Day</b>.</li>
+        <li>Tap the <b>ⓘ</b> (details) → turn on <b>Show in Share Sheet</b>. Set it to receive <b>Text</b>, <b>URLs</b> and <b>Mail</b>. If there is no input: <b>Ask For Text</b>.</li>
+        <li>Add action <b>Get Contents of URL</b>. Paste the <b>Add a task</b> address above. Tap ▸: Method <b>POST</b>, Request Body <b>JSON</b>, add a field: key <b>text</b>, value <b>Shortcut Input</b>.</li>
+        <li>Add action <b>Show Result</b> (or <b>Speak Text</b>) with <b>Contents of URL</b>.</li>
+      </ol>
+      <div class="count" style="margin-top:6px">Then say "Hey Siri, Add task to My Day" and speak the task (dates and times work: "call Ahmed tomorrow 3pm"). In WhatsApp, long-press a message → Forward → Share icon → Add task to My Day. In Mail, select the text → Share.</div>
+    </details>
+    <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600;font-size:13.5px">Set up "What's next" (Siri, Lock Screen, Action button)</summary>
+      <ol style="font-size:13px;line-height:1.55;padding-left:18px;margin:8px 0 0">
+        <li>New shortcut named <b>What's next</b>: action <b>Get Contents of URL</b> with the <b>What's next</b> address, then <b>Speak Text</b> or <b>Show Notification</b> with the result.</li>
+        <li>Say "Hey Siri, What's next". Or add the <b>Shortcuts</b> widget to your Lock Screen or Home Screen and pick this shortcut, or set it on the Action button or Control Center.</li>
+      </ol>
+    </details>
+    <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600;font-size:13.5px">Home and Lock Screen widget that shows your next task and meeting</summary>
+      <div class="count" style="margin-top:8px">Install the free <b>Scriptable</b> app, add a new script, and paste the code from <a href="https://github.com/moeaawad87-eng/daily-manager/blob/main/widgets/my-day-widget.js" target="_blank" rel="noopener" style="color:var(--forest)">widgets/my-day-widget.js</a>. Put the <b>What's next</b> address in the first line. Then long-press the Home Screen or Lock Screen → add a <b>Scriptable</b> widget → choose the script. It refreshes by itself every few minutes.</div>
+    </details>`:''}
+  </div>`;
+}
+function bindShortcutsPanel(el){
+  el.querySelectorAll('#scPanel [data-copy]').forEach(b=>b.onclick=async()=>{ try{ await navigator.clipboard.writeText(b.dataset.copy); b.textContent='Copied'; }catch(e){ prompt('Copy this:', b.dataset.copy); } });
 }
 async function enablePush(){
   if(!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error(/iPhone|iPad/.test(navigator.userAgent)?'On iPhone, open the app from its Home Screen icon (Share → Add to Home Screen), then try again here.':'This browser cannot get push reminders.');
@@ -1513,7 +1649,7 @@ function renderList(el,key,title,sub){
     } else {
       const c = it.customer||{};
       const s = {id:Date.now(),customer:c.name||it.title,phone:c.phone||'',city:c.location||'',villa:c.villa||'',date:it.due||todayISO(),sections:[]};
-      data.surveys.unshift(s); it.surveyId = s.id; save('surveys'); save(key);
+      data.surveys.unshift(s); it.surveyId = s.id; ensureQuoteTask(s); save('surveys'); save(key);
       currentSurveyId = s.id;
     }
     navigateTo('surveys');
@@ -2163,7 +2299,7 @@ function renderTaskDetail(el){
     } else {
       const cc = it.customer||{};
       const s = {id:Date.now(),customer:cc.name||it.title,phone:cc.phone||'',city:cc.location||'',villa:cc.villa||'',date:it.due||todayISO(),sections:[]};
-      data.surveys.unshift(s); it.surveyId = s.id; save('surveys'); save('tasks');
+      data.surveys.unshift(s); it.surveyId = s.id; ensureQuoteTask(s); save('surveys'); save('tasks');
       currentSurveyId = s.id;
     }
     currentTaskId = null; navigateTo('surveys');
@@ -2175,6 +2311,10 @@ function renderSurveys(el){
   if(currentSurveyId) return renderSurveyDetail(el);
   const items = [...data.surveys].sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   el.innerHTML = `<div class="eyebrow">SITE SURVEYS</div><h1 class="title">Site Surveys</h1><div class="sub">Measurements, photos and customer needs per garden area — for building the BOQ later</div>
+    <div class="panel visitcta">
+      <div><b>On a site visit now?</b><div class="count" style="margin:2px 0 0">One tap: take a photo, then add a voice note. Location is saved and it works offline.</div></div>
+      <label class="addbtn" style="cursor:pointer;white-space:nowrap;margin:0">📷 Quick site visit<input type="file" id="quickVisitFile" accept="image/*" capture="environment" style="display:none"></label>
+    </div>
     <div class="panel">
       <form id="addForm" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
         <input type="text" name="customer" placeholder="Customer name" required style="flex:1;min-width:130px;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink)">
@@ -2191,8 +2331,11 @@ function renderSurveys(el){
   el.querySelector('#addForm').onsubmit=(e)=>{
     e.preventDefault(); const f=new FormData(e.target);
     const s={id:Date.now(),customer:f.get('customer'),phone:f.get('phone'),city:f.get('city'),villa:f.get('villa'),date:f.get('date'),sections:[]};
-    data.surveys.unshift(s); save('surveys'); currentSurveyId=s.id; renderView();
+    data.surveys.unshift(s); ensureQuoteTask(s); save('surveys'); currentSurveyId=s.id; renderView();
   };
+  const qv=el.querySelector('#quickVisitFile');
+  qv.onclick=()=>warmLocation();
+  qv.onchange=()=>{ const f=qv.files[0]; const s=startQuickVisit(true); if(f) openCapture(s, f); };
 }
 function renderSurveyDetail(el){
   const s = data.surveys.find(x=>x.id==currentSurveyId);
@@ -2200,9 +2343,21 @@ function renderSurveyDetail(el){
   el.innerHTML = `<button class="backlink" id="backBtn">← All surveys</button>
     <div class="eyebrow">SITE SURVEY</div><h1 class="title">${escapeHtml(s.customer||'Untitled')}</h1>
     <div class="sub">${[s.villa&&`Villa ${escapeHtml(s.villa)}`,s.city&&`<a href="${escapeHtml(mapsLink(s.city))}" target="_blank" rel="noopener" style="color:var(--forest);font-weight:600">📍 ${escapeHtml(s.city)}</a>`,s.phone&&escapeHtml(s.phone),fmtDate(s.date)].filter(Boolean).join(' · ')} <button class="del" id="editSurvey">edit details</button></div>
+    <div class="panel capbar">
+      <h2>Capture on site</h2>
+      <div class="count">Saved on this phone at once, even with no signal. It syncs by itself when you are back online.${s.loc?` · <a href="${mapsLink(s.loc.lat+','+s.loc.lng)}" target="_blank" rel="noopener" style="color:var(--forest);font-weight:600">📍 Site location</a>`:''}</div>
+      <div class="capbtns">
+        <label class="capbtn">📷<span>Photo</span><input type="file" id="capPhoto" accept="image/*" capture="environment" style="display:none"></label>
+        <button class="capbtn" id="capVoice">🎙<span>Voice note</span></button>
+        <button class="capbtn" id="capLoc">📍<span>${s.loc?'Update location':'Pin location'}</span></button>
+      </div>
+    </div>
     <div class="panel">
       <h2>Quotation reminder</h2>
-      <div class="count">${(()=>{ const t=data.tasks.find(x=>x.id===s.quotationTaskId); return t ? `You'll be reminded on ${fmtDate(t.due)} to send the quotation.` : "Tell the customer a timeframe, then set a reminder here so it doesn't slip."; })()}</div>
+      <div class="count">${(()=>{ const t=data.tasks.find(x=>x.id===s.quotationTaskId), fu=t&&data.tasks.find(x=>x.id===t.followupId);
+        if(fu) return fu.done ? 'Quotation sent and followed up ✓' : `Quotation sent ✓ · You'll be reminded on ${fmtDate(fu.due)} to follow up with the customer.`;
+        return t ? `You'll be reminded on ${fmtDate(t.due)} at 9 AM to send the quotation. When you mark it sent, a follow-up reminder is added 3 days later.` : "Tell the customer a timeframe, then set a reminder here so it doesn't slip."; })()}</div>
+      ${(()=>{ const t=data.tasks.find(x=>x.id===s.quotationTaskId); return t&&!t.done?'<button class="addbtn" id="quoteSent" style="margin-top:10px">✓ Quotation sent</button>':''; })()}
       <form id="quoteForm" style="display:flex;gap:8px;align-items:center;margin-top:10px">
         <span style="font-size:13px">Send quotation in</span>
         <input type="number" name="days" min="1" value="2" style="width:64px;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink)">
@@ -2220,8 +2375,10 @@ function renderSurveyDetail(el){
       ${(s.sections||[]).map(sec=>`<div class="panel" data-sec="${sec.id}" style="background:var(--cream)">
         <div style="display:flex;justify-content:space-between;align-items:flex-start"><div><b>${escapeHtml(sec.name)}</b>${sec.measurements?` <span style="color:var(--ink-soft);font-size:12.8px">— ${escapeHtml(sec.measurements)}</span>`:''}</div><button class="del" data-delsec="${sec.id}">remove area</button></div>
         ${(sec.photos||[]).map(p=>`<div class="photoitem" style="display:flex;gap:12px;border-top:1px solid var(--line);padding:12px 0">
-          <img src="${img(p.image)}" style="width:140px;height:100px;object-fit:cover;border-radius:6px;flex:none">
-          <div style="flex:1"><p style="margin:0;font-size:13px;white-space:pre-wrap">${escapeHtml(p.explanation||'')}</p></div>
+          ${p.image?`<img src="${img(p.image)}" style="width:140px;height:100px;object-fit:cover;border-radius:6px;flex:none">`:'<div class="voicetile">🎙</div>'}
+          <div style="flex:1;min-width:0"><p style="margin:0;font-size:13px;white-space:pre-wrap">${escapeHtml(p.explanation||'')}</p>
+            ${p.audio?`<audio controls preload="none" src="${img(p.audio)}" style="width:100%;max-width:320px;margin-top:6px;height:36px"></audio>`:''}
+            ${p.loc||p.at?`<div style="font-size:12px;color:var(--ink-soft);margin-top:4px">${[p.at&&new Date(p.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}),p.loc&&`<a href="${mapsLink(p.loc.lat+','+p.loc.lng)}" target="_blank" rel="noopener" style="color:var(--forest)">📍 map</a>`].filter(Boolean).join(' · ')}${String(p.image||p.audio||'').startsWith('local:')?' · <span title="Saved on this phone. Uploads when online.">⏳ waiting to sync</span>':''}</div>`:''}</div>
           <button class="del" data-delphoto="${sec.id}:${p.id}" style="align-self:flex-start">remove</button>
         </div>`).join('')}
         <form class="addphoto" data-secid="${sec.id}" style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">
@@ -2236,23 +2393,22 @@ function renderSurveyDetail(el){
   el.querySelector('#quoteForm').onsubmit=(e)=>{
     e.preventDefault(); const f=new FormData(e.target);
     const days = Math.max(1, Number(f.get('days'))||1);
-    const due = new Date(); due.setDate(due.getDate()+days);
-    const dueISO = due.toISOString().slice(0,10);
-    let t = data.tasks.find(x=>x.id===s.quotationTaskId);
-    if(t){ t.due = dueISO; t.done=false; }
-    else{
-      t = {id:Date.now(),title:`Send quotation — ${s.customer||'customer'}`,tag:'work',priority:'reminder',due:dueISO,recur:'',project:'',
-        customer:{name:s.customer||'',phone:s.phone||'',location:s.city||'',villa:s.villa||''},surveyId:s.id,done:false};
-      data.tasks.push(t); s.quotationTaskId = t.id;
-    }
+    const t = ensureQuoteTask(s, days); Object.assign(t,{due:addDaysISO(todayISO(), days),done:false,notifiedVisit:false,kind:'quote',visitTime:t.visitTime||'09:00',remindBefore:t.remindBefore||'0'});
     save('tasks'); save('surveys'); renderView();
   };
+  const qs=el.querySelector('#quoteSent'); if(qs) qs.onclick=()=>{ const t=data.tasks.find(x=>x.id===s.quotationTaskId); if(t){ t.done=true; t.kind='quote'; save('tasks'); toast('Follow-up reminder added for 3 days from now'); renderView(); } };
+  el.querySelector('#capPhoto').onclick=()=>warmLocation();
+  el.querySelector('#capPhoto').onchange=e=>{ const f=e.target.files[0]; if(f) openCapture(s, f); };
+  el.querySelector('#capVoice').onclick=()=>openCapture(s, null, true);
+  el.querySelector('#capLoc').onclick=async()=>{ toast('Getting location…'); const loc=await getLocation(true); if(!loc){ toast('Could not get the location. Allow location for this app in Settings.'); return; } s.loc=loc; save('surveys'); renderView(); toast('Site location saved'); };
   el.querySelector('#editSurvey').onclick=()=>{
     const customer=prompt('Customer name:', s.customer||''); if(customer===null) return;
     const phone=prompt('Phone number:', s.phone||'');
     const city=prompt('City:', s.city||'');
     const villa=prompt('Villa number:', s.villa||'');
-    s.customer=customer; s.phone=phone; s.city=city; s.villa=villa; save('surveys'); renderView();
+    const old=s.customer; s.customer=customer; s.phone=phone; s.city=city; s.villa=villa;
+    data.tasks.filter(t=>t.surveyId===s.id && (t.kind==='quote'||t.kind==='quoteFollow')).forEach(t=>{ t.title=t.title.replace(' — '+old,' — '+customer); t.customer=custOf(s); });
+    save('tasks'); save('surveys'); renderView();
   };
   el.querySelectorAll('[data-delsec]').forEach(b=>b.onclick=()=>{
     if(!confirm('Remove this whole area, including its photos? This cannot be undone.')) return;
@@ -2262,6 +2418,7 @@ function renderSurveyDetail(el){
     if(!confirm('Remove this photo?')) return;
     const [secId,photoId] = b.dataset.delphoto.split(':');
     const sec = s.sections.find(x=>x.id==secId);
+    (sec.photos||[]).filter(p=>p.id==photoId).forEach(p=>[p.image,p.audio].forEach(v=>{ if(typeof v==='string'&&v.startsWith('local:')) idbDel(v.slice(6)); }));
     sec.photos = (sec.photos||[]).filter(p=>p.id!=photoId);
     save('surveys'); renderView();
   });
@@ -2285,6 +2442,108 @@ function renderSurveyDetail(el){
   });
 }
 
+// ---------- Site visits: quick capture (photo, voice note, location), offline, quote reminders ----------
+function custOf(s){ return {name:s.customer||'',phone:s.phone||'',location:s.city||(s.loc?`${s.loc.lat},${s.loc.lng}`:''),villa:s.villa||''}; }
+// Every survey gets a "Send quotation" reminder (phone notification at 9 AM, two days later by default).
+function ensureQuoteTask(s, days){
+  let t=data.tasks.find(x=>x.id===s.quotationTaskId);
+  if(t) return t;
+  t={id:Date.now()+Math.floor(Math.random()*1000),title:`Send quotation — ${s.customer||'customer'}`,tag:'work',priority:'reminder',
+    due:addDaysISO(s.date&&s.date>todayISO()?s.date:todayISO(), days||2),visitTime:'09:00',remindBefore:'0',recur:'',project:'',
+    customer:custOf(s),surveyId:s.id,kind:'quote',done:false};
+  data.tasks.push(t); s.quotationTaskId=t.id; save('tasks'); return t;
+}
+// When a quotation task is ticked off, add "Follow up on quotation" 3 days later (once).
+function makeQuoteFollowups(){
+  data.tasks.filter(t=>t.done && t.kind==='quote' && t.surveyId && !t.followupId).forEach(t=>{
+    const s=data.surveys.find(x=>x.id===t.surveyId);
+    const f={id:Date.now()+Math.floor(Math.random()*1000),title:`Follow up on quotation — ${(s&&s.customer)||(t.customer&&t.customer.name)||'customer'}`,tag:'work',priority:'reminder',
+      due:addDaysISO(todayISO(),3),visitTime:'10:00',remindBefore:'0',recur:'',project:t.project||'',customer:t.customer||null,surveyId:t.surveyId,kind:'quoteFollow',done:false};
+    data.tasks.push(f); t.followupId=f.id;
+  });
+}
+function startQuickVisit(silent){
+  const now=new Date();
+  const s={id:Date.now(),customer:'Site visit · '+now.toLocaleString('en-GB',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}),phone:'',city:'',villa:'',date:todayISO(),sections:[],quick:true};
+  data.surveys.unshift(s); ensureQuoteTask(s); save('surveys');
+  getLocation().then(loc=>{ if(loc && !s.loc){ s.loc=loc; save('surveys'); if(current==='surveys') renderView(); } });
+  currentSurveyId=s.id; navigateTo('surveys');
+  if(!silent) toast('Site visit started. Tap Photo or Voice note. Rename it with "edit details".');
+  return s;
+}
+let locPromise=null, locAt=0;
+function warmLocation(){ if(!locPromise || Date.now()-locAt>120000) getLocation(true); }
+function getLocation(fresh){
+  if(!('geolocation' in navigator)) return Promise.resolve(null);
+  if(locPromise && !fresh && Date.now()-locAt<120000) return locPromise;
+  locAt=Date.now();
+  locPromise=new Promise(res=>navigator.geolocation.getCurrentPosition(
+    p=>res({lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6),acc:Math.round(p.coords.accuracy||0)}),
+    ()=>res(null),{enableHighAccuracy:true,timeout:15000,maximumAge:60000}));
+  return locPromise;
+}
+function openCapture(s, file, voiceFirst){
+  document.getElementById('capSheet')?.remove();
+  const secs=s.sections||[];
+  const wrap=document.createElement('div'); wrap.id='capSheet'; wrap.className='cmd-wrap capwrap';
+  wrap.innerHTML=`<div class="cmd capsheet">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">${file?'New photo':'New voice note'}</b><button class="del" id="capClose">Cancel</button></div>
+    ${file?'<img id="capImg" class="capimg" alt="">':''}
+    <div id="capLocTxt" class="count" style="margin:8px 0 0">📍 Getting location…</div>
+    <div class="recrow"><button class="recbtn" id="recBtn">🎙 Record voice note</button><span id="recTime" class="count" style="margin:0"></span></div>
+    <audio id="recPlay" controls style="display:none;width:100%;height:36px;margin-top:6px"></audio>
+    <input type="text" id="capNote" placeholder="Note or customer need (optional)…" class="capinput">
+    <select id="capArea" class="capinput">
+      ${secs.map(x=>`<option value="${x.id}">${escapeHtml(x.name)}</option>`).join('')}
+      ${secs.some(x=>x.name==='General')?'':'<option value="general">General</option>'}
+      <option value="new">+ New area…</option>
+    </select>
+    <button class="addbtn" id="capSave" style="width:100%;margin-top:12px;padding:12px">Save</button>
+  </div>`;
+  document.body.appendChild(wrap);
+  const $=q=>wrap.querySelector(q);
+  if(secs.length) $('#capArea').value=String(secs[secs.length-1].id); else $('#capArea').value='general';
+  let loc=null, audio='', rec=null, stream=null, chunks=[], timer=null, closed=false;
+  if(file){ const u=URL.createObjectURL(file); $('#capImg').src=u; }
+  getLocation().then(l=>{ loc=l; if(!closed) $('#capLocTxt').innerHTML=l?`📍 Location saved (±${l.acc} m)`:'📍 No location (allow it in Settings to save one)'; });
+  const stopRec=()=>{ if(rec && rec.state!=='inactive') rec.stop(); };
+  const close=()=>{ closed=true; stopRec(); clearInterval(timer); if(stream) stream.getTracks().forEach(t=>t.stop()); wrap.remove(); };
+  $('#capClose').onclick=close;
+  $('#recBtn').onclick=async()=>{
+    if(rec && rec.state==='recording'){ stopRec(); return; }
+    if(!window.MediaRecorder || !navigator.mediaDevices){ toast('Voice notes are not supported in this browser.'); return; }
+    try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }catch(e){ toast('Microphone blocked. Allow it for this app in Settings.'); return; }
+    const mime=['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(m=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))||'';
+    rec=new MediaRecorder(stream, mime?{mimeType:mime,audioBitsPerSecond:32000}:{audioBitsPerSecond:32000}); chunks=[];
+    rec.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+    rec.onstop=()=>{ clearInterval(timer); stream.getTracks().forEach(t=>t.stop()); $('#recBtn').textContent='🎙 Record again'; $('#recBtn').classList.remove('on');
+      const blob=new Blob(chunks,{type:rec.mimeType||mime||'audio/mp4'}); const fr=new FileReader();
+      fr.onload=()=>{ audio=fr.result; if(audio.length>BLOB_MAX){ audio=''; $('#recTime').textContent='Too long to sync. Record a shorter note (under a minute).'; return; }
+        $('#recPlay').src=audio; $('#recPlay').style.display=''; }; fr.readAsDataURL(blob); };
+    rec.start(); const t0=Date.now(); $('#recBtn').textContent='■ Stop'; $('#recBtn').classList.add('on');
+    timer=setInterval(()=>{ const sec=Math.round((Date.now()-t0)/1000); $('#recTime').textContent=`0:${String(sec).padStart(2,'0')} / 1:00`; if(sec>=60) stopRec(); },250);
+  };
+  if(voiceFirst) $('#recBtn').click();
+  $('#capSave').onclick=async()=>{
+    if(rec && rec.state==='recording'){ stopRec(); await new Promise(r=>setTimeout(r,400)); }
+    const note=$('#capNote').value.trim();
+    if(!file && !audio && !note){ toast('Record a voice note or write a note first.'); return; }
+    $('#capSave').disabled=true; $('#capSave').textContent='Saving…';
+    let area=$('#capArea').value, sec;
+    if(area==='new'){ const n=prompt('Area name (e.g. Front Garden):'); if(!n){ $('#capSave').disabled=false; $('#capSave').textContent='Save'; return; } sec={id:Date.now(),name:n,measurements:'',photos:[]}; s.sections=s.sections||[]; s.sections.push(sec); }
+    else if(area==='general'){ s.sections=s.sections||[]; sec=s.sections.find(x=>x.name==='General'); if(!sec){ sec={id:Date.now(),name:'General',measurements:'',photos:[]}; s.sections.push(sec); } }
+    else sec=s.sections.find(x=>String(x.id)===area);
+    try{
+      const image=file? await compressImage(file,1280,0.7) : '';
+      const item={id:Date.now(),image:image?await putLocalMedia(image):'',audio:audio?await putLocalMedia(audio):'',explanation:note,loc:loc||null,at:Date.now()};
+      sec.photos=sec.photos||[]; sec.photos.push(item);
+      if(loc && !s.loc) s.loc=loc;
+      save('surveys'); close(); renderView();
+      toast(navigator.onLine?'Saved ✓':'Saved on this phone ✓ It will sync when you are back online.');
+    }catch(e){ $('#capSave').disabled=false; $('#capSave').textContent='Save'; toast('Could not save: '+(e.message||e)); }
+  };
+}
+
 function renderSettings(el){
   const hasPin = !!store.get('pin','');
   const notifSupported = 'Notification' in window;
@@ -2296,6 +2555,7 @@ function renderSettings(el){
       ${notifSupported && notifPerm==='default'?'<button class="addbtn" id="enableNotif">Enable notifications</button>':''}
     </div>
     ${remindersPanelHtml()}
+    ${shortcutsPanelHtml()}
     <div class="panel">
       <h2>Background photos</h2>
       <div class="count">A faint photo rotates behind your pages, changing each hour</div>
@@ -2387,7 +2647,7 @@ function renderSettings(el){
     if(p && /^\d{4,6}$/.test(p)){ store.set('pin', p); renderView(); } else if(p){ alert('PIN must be 4–6 digits.'); }
   };
   const rp = el.querySelector('#removePin'); if(rp) rp.onclick=()=>{ localStorage.removeItem('mdm_pin'); renderView(); };
-  bindRemindersPanel(el);
+  bindRemindersPanel(el); bindShortcutsPanel(el);
   const nb = el.querySelector('#enableNotif'); if(nb) nb.onclick=()=>{ Notification.requestPermission().then(()=>{ renderView(); checkNotify(); }); };
 }
 
@@ -2830,11 +3090,17 @@ renderView();
 applyBackground();
 renderFocusBar();
 setTimeout(syncReminders, 4000);
-document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') queueReminderSync(); });
+setTimeout(pullInbox, 1500);
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ queueReminderSync(); pullInbox(); } });
 // Home-screen icon shortcuts (long-press the app icon): ?do=add | plan | review | focus
 (function runShortcut(){
-  const q=new URLSearchParams(location.search), act=q.get('do'); if(!act) return;
+  const q=new URLSearchParams(location.search), act=q.get('do');
+  const shared=[q.get('add'),q.get('title'),q.get('text'),q.get('url')].filter(Boolean).join('\n').trim();
+  if(!act && !shared) return;
   history.replaceState(null,'',location.pathname+location.hash);
+  if(shared){ setTimeout(()=>{ const first=shared.split('\n')[0]; const t=addParsedTask(first.length>120?first.slice(0,117)+'…':first, shared!==first?{note:shared}:{});
+    if(!t.due){ t.due=todayISO(); save('tasks'); } navigateTo('tasks'); },300); return; }
+  if(act==='visit'){ startQuickVisit(); return; }
   if(act==='add'){ navigateTo('tasks'); setTimeout(()=>document.querySelector('#addForm input[name=title]')?.focus(),80); }
   else if(act==='plan'){ planMode=todayPlan()?null:'edit'; navigateTo('today'); setTimeout(()=>document.getElementById('planPanel')?.scrollIntoView({block:'start'}),80); }
   else if(act==='review'){ reviewMode=true; navigateTo('today'); setTimeout(()=>document.getElementById('reviewPanel')?.scrollIntoView({block:'start'}),80); }

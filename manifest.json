@@ -33,6 +33,17 @@
       ]
     },
     {
+      "name": "Site visit capture",
+      "short_name": "Site visit",
+      "url": "./?do=visit#surveys",
+      "icons": [
+        {
+          "src": "icon-192-v2.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
       "name": "Plan my day",
       "short_name": "Plan day",
       "url": "./?do=plan#today",
@@ -65,5 +76,14 @@
         }
       ]
     }
-  ]
+  ],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
 }
