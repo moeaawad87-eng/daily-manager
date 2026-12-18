@@ -2,7 +2,7 @@
 // - The app page: always try the internet first (so updates show up), fall back to the saved copy.
 // - The sync library and fonts: use the saved copy at once, refresh it in the background.
 // - Everything else (Google, Gemini, weather, the cloud database) is left alone.
-const CACHE = 'dm-v1';
+const CACHE = 'dm-v2';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon-192-v2.png', 'icon-512-v2.png', 'apple-touch-icon-v2.png'];
 const LIBS = /^https:\/\/(www\.gstatic\.com\/firebasejs\/|fonts\.googleapis\.com\/|fonts\.gstatic\.com\/)/;
 
@@ -22,7 +22,7 @@ self.addEventListener('fetch', e => {
 
   if (url.origin === location.origin) {
     // Network first, saved copy when offline.
-    e.respondWith(fetch(req).then(res => {
+    e.respondWith(fetch(req, { cache: 'no-store' }).then(res => {
       if (res.ok && !url.search) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true })
