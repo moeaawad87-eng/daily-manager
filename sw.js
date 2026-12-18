@@ -39,3 +39,21 @@ self.addEventListener('fetch', e => {
     })));
   }
 });
+
+// Phone reminders sent by the Cloudflare reminder sender (works while the app is closed).
+self.addEventListener('push', e => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch (err) { m = { title: 'Reminder', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(m.title || 'Daily Manager', {
+    body: m.body || '', tag: m.tag || undefined, renotify: true,
+    icon: 'icon-192-v2.png', badge: 'icon-192-v2.png', data: { url: m.url || '#today' }
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const target = new URL('./' + ((e.notification.data && e.notification.data.url) || '#today'), self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) { if (c.url.startsWith(self.registration.scope)) { c.navigate(target).catch(() => {}); return c.focus(); } }
+    return self.clients.openWindow(target);
+  }));
+});

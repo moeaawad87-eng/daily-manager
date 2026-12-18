@@ -434,7 +434,7 @@ const SYNC_KEYS = ['tasks','notes','followups','projects','expenses','background
 const fsdocs = {}; SYNC_KEYS.forEach(k=>{ fsdocs[k] = firebase.firestore().collection('app').doc(k); });
 let cloudReady=false;
 const syncTimers = {}, applyingRemote = {};
-function save(k){ store.set(k, data[k]); queueCloudSync(k); }
+function save(k){ store.set(k, data[k]); queueCloudSync(k); if(k==='tasks' && typeof queueReminderSync==='function') queueReminderSync(); }
 // Firestore refuses any single document over 1 MB. Each category is one document,
 // so photos (receipts, backgrounds, notes) can push a category over the limit.
 const DOC_LIMIT = 1000000, DOC_WARN = 850000;
@@ -1062,7 +1062,7 @@ function snoozeTargets(){
 }
 function applySnooze(task, k, dateISO){
   const t=todayISO(), d=dowOf(t);
-  if(k==='later'){ const o=snoozeTargets().find(x=>x.k==='later'); task.due=t; task.visitTime=hhmm(o?o.later:toMin('20:00')); }
+  if(k==='later'){ const o=snoozeTargets().find(x=>x.k==='later'); task.due=t; task.visitTime=hhmm(o?o.later:toMin('20:00')); if(task.remindBefore==='' || task.remindBefore==null) task.remindBefore='0'; }
   else if(k==='tmr') task.due=addDaysISO(t,1);
   else if(k==='weekend') task.due=(d===6||d===0)?nextDowISO(6,false):nextDowISO(6,true);
   else if(k==='nextweek') task.due=nextDowISO(1,false);
@@ -1387,6 +1387,75 @@ function toast(msg){
   setTimeout(()=>t.classList.add('out'),2600); setTimeout(()=>t.remove(),3100);
 }
 
+// ---------- Phone reminders when the app is closed (via the Cloudflare reminder sender) ----------
+function remCfg(){ const a=AG(); return a.remind||{}; }
+function deviceId(){ let d=store.get('deviceId',''); if(!d){ d=(/iPhone|iPad/.test(navigator.userAgent)?'iphone':/Android/.test(navigator.userAgent)?'android':'computer')+'-'+Math.random().toString(36).slice(2,8); store.set('deviceId',d); } return d; }
+async function remCall(path, body){
+  const c=remCfg(); if(!c.url||!c.token) throw new Error('Add the reminder address and key first.');
+  const r=await fetch(c.url.replace(/\/+$/,'')+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Token':c.token},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error==='wrong key'?'The key does not match the one in Cloudflare.':'Reminder sender error '+r.status); return j;
+}
+function computeReminders(){
+  const now=Date.now(), out=[];
+  data.tasks.forEach(x=>{
+    if(x.done || !x.due || x.remindBefore==='' || x.remindBefore==null) return;
+    const at=new Date(`${x.due}T${x.visitTime||'09:00'}:00`).getTime()-Number(x.remindBefore)*60000;
+    if(!(at>now)) return;
+    const c=x.customer||{}, when=x.visitTime?`${fmtTime(x.visitTime)}${x.due===todayISO()?' today':' · '+fmtDate(x.due)}`:fmtDate(x.due);
+    out.push({key:`t${x.id}-${at}`,at,title:'⏰ '+x.title,body:[when,c.location&&'📍 '+c.location,c.phone&&'📞 '+c.phone].filter(Boolean).join(' · '),url:'#tasks'});
+  });
+  return out.sort((a,b)=>a.at-b.at).slice(0,300);
+}
+let remTimer=null;
+function queueReminderSync(){ clearTimeout(remTimer); remTimer=setTimeout(syncReminders,2500); }
+async function syncReminders(){
+  const c=remCfg(); if(!c.url||!c.token) return;
+  const list=computeReminders(), sig=JSON.stringify(list);
+  if(store.get('remSig','')===sig) return;
+  try{ await remCall('/reminders',{list}); store.set('remSig',sig); store.set('remErr',''); }
+  catch(e){ store.set('remErr',String(e.message||e)); }
+}
+async function enablePush(){
+  if(!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error(/iPhone|iPad/.test(navigator.userAgent)?'On iPhone, open the app from its Home Screen icon (Share → Add to Home Screen), then try again here.':'This browser cannot get push reminders.');
+  const perm=await Notification.requestPermission(); if(perm!=='granted') throw new Error('Notifications are blocked. Allow them for this app in the phone or browser settings.');
+  const {publicKey}=await remCall('/key');
+  const reg=await navigator.serviceWorker.ready;
+  let sub=await reg.pushManager.getSubscription();
+  if(sub && store.get('pushKey','')!==publicKey){ await sub.unsubscribe(); sub=null; }
+  if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-publicKey.length%4)%4)),ch=>ch.charCodeAt(0))});
+  await remCall('/subscribe',{device:deviceId(),sub:sub.toJSON()});
+  store.set('pushKey',publicKey); store.set('pushOn',true); store.set('remSig',''); await syncReminders();
+}
+async function disablePush(){
+  try{ const reg=await navigator.serviceWorker.ready, sub=await reg.pushManager.getSubscription(); if(sub) await sub.unsubscribe(); }catch(e){}
+  try{ await remCall('/unsubscribe',{device:deviceId()}); }catch(e){}
+  store.set('pushOn',false);
+}
+function remindersPanelHtml(){
+  const c=remCfg(), on=!!store.get('pushOn',false), err=store.get('remErr',''), n=computeReminders().length;
+  return `<div class="panel" id="remPanel">
+    <h2>Phone reminders (even when the app is closed)</h2>
+    <div class="count">${on?`On for this device. ${n} upcoming reminder${n===1?'':'s'}. Set a reminder on any task (or add one with a time, like "call Ahmed 3pm").`:'Get a notification for task reminders even when the app is closed. Turn it on once on each phone or computer.'}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+      <input type="url" id="remUrl" placeholder="Reminder address, e.g. https://dm-reminders.you.workers.dev" value="${escapeHtml(c.url||'')}" style="flex:2;min-width:220px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink)">
+      <input type="password" id="remToken" placeholder="Key" value="${escapeHtml(c.token||'')}" style="flex:1;min-width:120px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink)">
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+      <button class="addbtn" id="remOn">${on?'Reconnect this device':'Turn on for this device'}</button>
+      ${on?'<button class="filebtn" id="remTest" style="border-style:solid">Send a test</button><button class="filebtn" id="remOff" style="border-style:solid">Turn off here</button>':''}
+      <span id="remMsg" style="font-size:12.8px;color:var(--ink-soft)">${err?'⚠ '+escapeHtml(err):''}</span>
+    </div>
+  </div>`;
+}
+function bindRemindersPanel(el){
+  const p=el.querySelector('#remPanel'); if(!p) return;
+  const msg=t=>{ p.querySelector('#remMsg').textContent=t; };
+  const saveCfg=()=>{ const a=AG(); a.remind={url:p.querySelector('#remUrl').value.trim(),token:p.querySelector('#remToken').value.trim()}; agSave(); store.set('remSig',''); };
+  p.querySelector('#remOn').onclick=async()=>{ saveCfg(); msg('Connecting…'); try{ await enablePush(); msg('✓ On. Sending a test…'); await remCall('/test',{device:deviceId()}); renderView(); toast('Reminders are on for this device'); }catch(e){ msg('⚠ '+(e.message||e)); } };
+  const t=p.querySelector('#remTest'); if(t) t.onclick=async()=>{ msg('Sending…'); try{ const r=await remCall('/test',{device:deviceId()}); msg(r.sent?'✓ Sent. It should arrive in a few seconds.':'⚠ Nothing was sent. Tap "Reconnect this device".'); }catch(e){ msg('⚠ '+(e.message||e)); } };
+  const o=p.querySelector('#remOff'); if(o) o.onclick=async()=>{ await disablePush(); renderView(); };
+}
+
 function renderList(el,key,title,sub){
   const items = data[key];
   const showRecur = key==='tasks';
@@ -1454,7 +1523,7 @@ function renderList(el,key,title,sub){
     const cn=el.querySelector('#custName'), cp=el.querySelector('#custPhone'), cl=el.querySelector('#custLocation'), cv=el.querySelector('#custVilla');
     const customer = (cn&&(cn.value||cp.value||cl.value||cv.value)) ? {name:cn.value,phone:cp.value,location:cl.value,villa:cv.value} : null;
     const q=parseQuick(f.get('title')), tagSel=f.get('tag');
-    items.push({id:Date.now(),title:q.title,tag:q.tag||tagSel,priority:f.get('priority')||q.priority,due:f.get('due')||q.due,recur:f.get('recur')||q.recur||'',project:f.get('project')||q.project||'',customer,visitTime:f.get('visitTime')||q.visitTime||'',remindBefore:f.get('remindBefore')||'',done:false});
+    items.push({id:Date.now(),title:q.title,tag:q.tag||tagSel,priority:f.get('priority')||q.priority,due:f.get('due')||q.due,recur:f.get('recur')||q.recur||'',project:f.get('project')||q.project||'',customer,visitTime:f.get('visitTime')||q.visitTime||'',remindBefore:f.get('remindBefore')||(!f.get('visitTime')&&q.visitTime?'0':''),done:false});
     save(key); e.target.reset(); renderNav(); renderView();
   };
 }
@@ -2226,6 +2295,7 @@ function renderSettings(el){
       <div class="count">${!notifSupported?'Not supported in this browser.':notifPerm==='granted'?"Enabled — you'll get a notification when something is overdue or due today, while this tab is open.":notifPerm==='denied'?'Blocked by the browser. Click the lock/info icon in the address bar → Notifications → Allow, then reload.':'Not enabled yet.'}</div>
       ${notifSupported && notifPerm==='default'?'<button class="addbtn" id="enableNotif">Enable notifications</button>':''}
     </div>
+    ${remindersPanelHtml()}
     <div class="panel">
       <h2>Background photos</h2>
       <div class="count">A faint photo rotates behind your pages, changing each hour</div>
@@ -2317,6 +2387,7 @@ function renderSettings(el){
     if(p && /^\d{4,6}$/.test(p)){ store.set('pin', p); renderView(); } else if(p){ alert('PIN must be 4–6 digits.'); }
   };
   const rp = el.querySelector('#removePin'); if(rp) rp.onclick=()=>{ localStorage.removeItem('mdm_pin'); renderView(); };
+  bindRemindersPanel(el);
   const nb = el.querySelector('#enableNotif'); if(nb) nb.onclick=()=>{ Notification.requestPermission().then(()=>{ renderView(); checkNotify(); }); };
 }
 
@@ -2758,6 +2829,8 @@ renderNav();
 renderView();
 applyBackground();
 renderFocusBar();
+setTimeout(syncReminders, 4000);
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') queueReminderSync(); });
 // Home-screen icon shortcuts (long-press the app icon): ?do=add | plan | review | focus
 (function runShortcut(){
   const q=new URLSearchParams(location.search), act=q.get('do'); if(!act) return;
@@ -2783,7 +2856,7 @@ function checkNotify(){
   const now = new Date();
   let changed=false;
   data.tasks.forEach(x=>{
-    if(x.done || !x.due || x.remindBefore==='' || x.remindBefore==null || x.notifiedVisit) return;
+    if(x.done || !x.due || x.remindBefore==='' || x.remindBefore==null || x.notifiedVisit || store.get('pushOn',false)) return;
     const visitAt = new Date(`${x.due}T${x.visitTime||'09:00'}:00`);
     const fireAt = new Date(visitAt.getTime() - Number(x.remindBefore)*60000);
     if(now >= fireAt){
