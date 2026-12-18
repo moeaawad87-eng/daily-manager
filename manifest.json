@@ -7,7 +7,63 @@
   "background_color": "#F5F7FC",
   "theme_color": "#3B4A7D",
   "icons": [
-    { "src": "icon-192-v2.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "icon-512-v2.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    {
+      "src": "icon-192-v2.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512-v2.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Add a task",
+      "short_name": "Add task",
+      "url": "./?do=add#tasks",
+      "icons": [
+        {
+          "src": "icon-192-v2.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Plan my day",
+      "short_name": "Plan day",
+      "url": "./?do=plan#today",
+      "icons": [
+        {
+          "src": "icon-192-v2.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Weekly review",
+      "short_name": "Review",
+      "url": "./?do=review#today",
+      "icons": [
+        {
+          "src": "icon-192-v2.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Search and commands",
+      "short_name": "Search",
+      "url": "./?do=search#today",
+      "icons": [
+        {
+          "src": "icon-192-v2.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
   ]
 }
