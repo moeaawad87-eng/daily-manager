@@ -577,6 +577,40 @@ nav button.active{background:var(--forest);color:#fff}
 #backBtnGlobal svg{width:11px;height:18px}
 @media (min-width:821px){ .ios-tiles{grid-template-columns:repeat(4,minmax(0,1fr))} .lg-head .ios-avatar,.ios-search-row{display:none} }
 @media (prefers-reduced-motion: reduce){ #view.vt-in,.ios-task.checking,.capwrap .capsheet{animation:none} .ios-sheet,.ios-check,.ios-check svg,.ios-tile,.ios-fab{transition:none} }
+.ios-task-main .s .leave{color:#0A7D32;font-weight:600}
+.gcal-bar{flex:none;width:4px;align-self:stretch;margin:10px 10px 10px 10px;border-radius:2px;background:#007AFF}
+.gcal-row .ios-task-main{cursor:default}
+.tl-block.gcal{background:#DBEAFE;color:#1E3A8A;border-left:3px solid #007AFF}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .tl-block.gcal{background:#0B2545;color:#BFDBFE}:root:not([data-theme="light"]) .ios-task-main .s .leave{color:#30D158}}
+:root[data-theme="dark"] .tl-block.gcal{background:#0B2545;color:#BFDBFE}:root[data-theme="dark"] .ios-task-main .s .leave{color:#30D158}
+#gcalPanel .gc-h,#travelPanel .gc-h{font-size:14px;font-weight:600;margin:14px 0 2px}
+.gc-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.gc-btns input,.gc-btns select{flex:1;min-width:200px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px}
+.gc-btns select{flex:0 1 auto;min-width:0}
+.gc-btns a{text-decoration:none;display:inline-flex;align-items:center}
+.gc-how{margin-top:8px;font-size:13px}.gc-how summary{cursor:pointer;font-weight:600}.gc-how ol{padding-left:18px;margin:6px 0 0;line-height:1.55}.gc-how a{color:var(--forest)}
+.gc-check{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14.5px;font-weight:600}
+.gc-check input{width:20px;height:20px;accent-color:var(--forest)}
+.tpl-pick{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.tpl-pick select{padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px}
+.tpl-card .tpl-name{font-weight:600}
+.tpl-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 16px;border-top:.5px solid var(--sep);font-size:15px}
+.tpl-row select{border:0;background:none;color:var(--forest);font:inherit;font-size:15px;text-align:right;max-width:60%}
+.tpl-lbl{display:flex;flex-direction:column;gap:6px;padding:10px 16px;border-top:.5px solid var(--sep);font-size:13px;color:var(--ink-soft)}
+.tpl-lbl textarea{width:100%;box-sizing:border-box;border:0;background:var(--fill);border-radius:10px;padding:10px 12px;font:inherit;font-size:15px;line-height:1.45;color:var(--ink);resize:vertical}
+.tpl-card .ios-row{border-top:.5px solid var(--sep)}
+.map-box{position:relative;border-radius:12px;overflow:hidden;margin:6px 0 8px;background:var(--fill)}
+.map-el{height:calc(100vh - 330px);height:calc(100dvh - 330px);min-height:320px}
+.map-me{position:absolute;right:10px;bottom:22px;z-index:500;width:40px;height:40px;border-radius:50%;border:0;background:var(--paper);color:#007AFF;box-shadow:0 2px 10px rgba(0,0,0,.22);display:flex;align-items:center;justify-content:center}
+.map-me svg{width:20px;height:20px}
+.map-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:2px 16px;font-size:12.5px;color:var(--ink-soft)}
+.map-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.map-pop{display:flex;flex-direction:column;gap:2px;font:14px/1.35 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;min-width:170px}
+.map-pop span{color:#6b6b70;font-size:12.5px}
+.map-pop div{display:flex;gap:14px;margin-top:6px}
+.map-pop button,.map-pop a{border:0;background:none;padding:0;font:inherit;font-weight:600;color:#007AFF;text-decoration:none;cursor:pointer}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .map-el .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}}
+:root[data-theme="dark"] .map-el .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}
 </style>
 </head>
 <body>
@@ -844,9 +878,9 @@ async function initCloud(){
   }catch(e){ syncStatus='unavailable'; syncErrors._load = String(e&&e.message||e).slice(0,160); if(current==='settings') renderView(); }
 }
 
-const views = ['today','tool','work','more','agents','calendar','schedule','tasks','leads','followups','projects','surveys','notes','scratch','expenses','settings'];
-const icons = {work:'💼',more:'⋯',leads:'💼',today:'☀',agents:'✦',calendar:'▦',schedule:'⏰',tasks:'☑',followups:'↻',projects:'◧',surveys:'📐',notes:'▤',scratch:'✎',expenses:'▢',settings:'⚙'};
-const labels = {tool:'My day',work:'Work',more:'More',leads:'Leads',agents:'AI Agents',followups:'Follow-ups',settings:'Settings',surveys:'Site Surveys',scratch:'Scratchpad'};
+const views = ['today','tool','work','more','agents','calendar','schedule','tasks','leads','followups','projects','surveys','notes','scratch','expenses','settings','templates','map'];
+const icons = {work:'💼',more:'⋯',leads:'💼',today:'☀',agents:'✦',calendar:'▦',schedule:'⏰',tasks:'☑',followups:'↻',projects:'◧',surveys:'📐',notes:'▤',scratch:'✎',expenses:'▢',settings:'⚙',templates:'☰',map:'⌖'};
+const labels = {tool:'My day',work:'Work',more:'More',leads:'Leads',agents:'AI Agents',followups:'Follow-ups',settings:'Settings',surveys:'Site Surveys',scratch:'Scratchpad',templates:'Templates',map:'Map'};
 let current = (views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'today');
 history.replaceState(null,'','#'+current);
 
@@ -871,8 +905,8 @@ const SF = {
   chev:'<svg class="chev" viewBox="0 0 9 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5L7 7l-5.5 5.5"/></svg>',
   plus:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
 };
-const WORK_VIEWS=['tasks','leads','projects','surveys','followups','expenses'];
-const MORE_VIEWS=['schedule','notes','scratch','agents','settings'];
+const WORK_VIEWS=['tasks','leads','projects','surveys','followups','expenses','map'];
+const MORE_VIEWS=['schedule','notes','scratch','templates','agents','settings'];
 function tabOf(v){ return v==='today'||v==='tool'?'today' : v==='calendar'?v : WORK_VIEWS.includes(v)||v==='work'?'work' : 'more'; }
 function renderTabbar(){
   const tb = document.getElementById('tabbar'); if(!tb) return;
@@ -901,6 +935,8 @@ const HUB_META={
   expenses:{c:'#30B0C7',g:'<rect x="4" y="6.5" width="16" height="11" rx="2" stroke="#fff" stroke-width="2" fill="none"/><path d="M4 10.5h16" stroke="#fff" stroke-width="2"/>'},
   schedule:{c:'#FF2D55',g:'<circle cx="12" cy="12.5" r="7" stroke="#fff" stroke-width="2.1" fill="none"/><path d="M12 9v3.8l2.4 1.6" stroke="#fff" stroke-width="2.1" fill="none" stroke-linecap="round"/>'},
   notes:{c:'#FFCC00',g:'<path d="M7 5h10v14H7z" fill="#fff"/><path d="M9.5 9h5M9.5 12h5M9.5 15h3" stroke="#FFCC00" stroke-width="1.6" stroke-linecap="round"/>'},
+  map:{c:'#34C759',g:'<path d="M9 4.5L3.5 6.5v13L9 17.5l6 2 5.5-2v-13L15 6.5z" fill="#fff"/><path d="M9 4.5v13M15 6.5v13" stroke="#34C759" stroke-width="1.6"/>'},
+  templates:{c:'#5856D6',g:'<rect x="5" y="4" width="14" height="16" rx="2.2" fill="#fff"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4" stroke="#5856D6" stroke-width="1.7" stroke-linecap="round"/>'},
   scratch:{c:'#8E8E93',g:'<path d="M5 19l1-4L16 5l3 3L9 18z" fill="#fff"/>'},
   agents:{c:'#AF52DE',g:'<path d="M12 3.5l2 6.2 6.3 2-6.3 2-2 6.3-2-6.3-6.3-2 6.3-2z" fill="#fff"/>'},
   settings:{c:'#8E8E93',g:'<circle cx="12" cy="12" r="3" stroke="#fff" stroke-width="2" fill="none"/><path d="M12 3.5v2.5M12 18v2.5M3.5 12H6M18 12h2.5M6 6l1.8 1.8M16.2 16.2L18 18M6 18l1.8-1.8M16.2 7.8L18 6" stroke="#fff" stroke-width="2" stroke-linecap="round"/>'},
@@ -926,8 +962,8 @@ function renderHub(el, which){
   el.innerHTML = `<header class="lg-head"><h1 class="lg-title">${work?'Work':'More'}</h1></header>
     ${work?`<div class="ios-group">${hubRow('tasks','Everything on your list')}${hubRow('followups','People and things to chase')}</div>
       <div class="ios-group-h">Business</div>
-      <div class="ios-group">${hubRow('leads','Pipeline')}${hubRow('projects','Active jobs')}${hubRow('surveys','Site visits, photos and measurements')}${hubRow('expenses','This month')}</div>`
-    :`<div class="ios-group">${hubRow('schedule','Time blocks and events')}${hubRow('notes')}${hubRow('scratch','Quick thoughts')}</div>
+      <div class="ios-group">${hubRow('leads','Pipeline')}${hubRow('projects','Active jobs')}${hubRow('surveys','Site visits, photos and measurements')}${hubRow('expenses','This month')}${hubRow('map','Visits, surveys and meetings')}</div>`
+    :`<div class="ios-group">${hubRow('schedule','Time blocks and events')}${hubRow('notes')}${hubRow('scratch','Quick thoughts')}${hubRow('templates','Steps for visits, quotes and projects')}</div>
       <div class="ios-group-h">Assistant</div>
       <div class="ios-group">${hubRow('agents','Morning brief, email and helpers')}</div>
       <div class="ios-group">${hubRow('settings','Sync, reminders, Siri and look')}</div>`}`;
@@ -1081,6 +1117,8 @@ function renderView(){
   if(current==='surveys') return renderSurveys(el);
   if(current==='settings') return renderSettings(el);
   if(current==='agents') return renderAgents(el);
+  if(current==='templates') return renderTemplates(el);
+  if(current==='map') return renderMap(el);
 }
 
 const QUOTES = [
@@ -1218,7 +1256,8 @@ function iosTaskRow(x){
   if(x.project) bits.push(escapeHtml(x.project));
   else if(x.customer&&x.customer.location && !(x.kind==='visit'||x.kind==='go'||x.kind==='meeting')) bits.push(escapeHtml(x.customer.location));
   if(x.kind==='visit'||x.kind==='meeting') bits.unshift(x.kind==='visit'?'🏗️ Site visit':'🤝 Meeting');
-  if(x.remindBefore==='60' && !x.done) bits.push('🔔 1h before');
+  const lv=!x.done && travelFor('t'+x.id);
+  if(lv) bits.push(leaveBit(lv)); else if(x.remindBefore==='60' && !x.done) bits.push('🔔 1h before');
   if(x.tag) bits.push(`<span class="tg ${x.tag}">${x.tag==='work'?'Work':'Personal'}</span>`);
   const st=x.subtasks||[]; if(st.length) bits.push(`${st.filter(s=>s.done).length}/${st.length} steps`);
   return `<div class="ios-task${x.done?' done':''}" data-swipe="${x.id}" data-search="${escapeHtml(x.title)}">
@@ -1234,6 +1273,7 @@ function iosTaskRow(x){
 function completeTask(id){
   const it=data.tasks.find(x=>x.id==id); if(!it) return;
   it.done=!it.done;
+  if(it.done) templateFollowups(it);
   if(it.done && it.recur && it.due){ data.tasks.push({...it,id:Date.now(),done:false,due:nextDue(it.due,it.recur),notifiedVisit:false,spent:0,focusLog:[],snoozed:0,subtasks:(it.subtasks||[]).map(s=>({...s,done:false}))}); }
   save('tasks'); renderNav(); renderView();
 }
@@ -1282,6 +1322,7 @@ function renderToday(el){
       ${tile('followups','Follow-ups',fu,'#34C759','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2-4.9M19 4.5V8h-3.5" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>')}
     </div>
     <div class="ios-seg" role="tablist">${['all','work','personal'].map(f=>`<button role="tab" aria-selected="${todayFilter===f}" data-tf="${f}" class="${todayFilter===f?'on':''}">${f==='all'?'All':f==='work'?'Work':'Personal'}</button>`).join('')}</div>
+    ${(()=>{ const ev=gcalOn(localISO(Date.now())).filter(e=>e.allDay||e.end>Date.now()); return ev.length?`<div class="ios-group-h big">Calendar</div><div class="ios-group ios-tasks">${ev.map(gcalRow).join('')}</div>`:''; })()}
     <div class="ios-group-h big" id="panel-overdue">Up next</div>
     <div class="ios-group ios-tasks" id="panel-duetoday">
       ${overdue.length||dueToday.length||doneToday.length ? [...overdue,...dueToday,...doneToday].map(iosTaskRow).join('') : `<div class="ios-empty"><b>All clear</b><span>Nothing due today. Tap + to add something.</span></div>`}
@@ -1505,8 +1546,9 @@ function addFromText(text, extra){
   if(p.kind==='go' && !p.due && p.place){ openPlace(p.place); return null; }
   const task={id:Date.now(),title:p.title||String(text).trim(),tag:p.tag||'work',priority:p.priority||'',due:p.due||'',recur:p.recur||'',project:p.project||'',customer:null,visitTime:p.visitTime||'',done:false,...smartFields(p),...(extra||{})};
   if(task.kind && !task.due) task.due=todayISO();
+  const auto=task.kind && templates().find(t=>t.auto===task.kind), nSteps=auto?applyTemplate(task,auto):0;
   data.tasks.push(task); save('tasks'); renderNav();
-  const rem=task.remindBefore==='60'?' · reminder 1 hour before':'';
+  const rem=(task.remindBefore==='60'?' · reminder 1 hour before':'')+(nSteps?` · ${nSteps} steps`:'');
   toast(`Added "${task.title}"${task.due?' · '+(task.due===todayISO()?'today':fmtDate(task.due)):''}${task.visitTime?' at '+fmtTime(task.visitTime):''}${rem}`);
   return task;
 }
@@ -1587,7 +1629,9 @@ function tlBlocks(){
   const t=todayISO();
   const sched=data.schedule.filter(s=>s.date===t && s.start).map(s=>({kind:'sched',id:s.id,title:s.title,start:toMin(s.start),dur:s.end&&toMin(s.end)>toMin(s.start)?toMin(s.end)-toMin(s.start):60}));
   const tasks=data.tasks.filter(x=>x.due===t && x.visitTime).map(x=>({kind:'task',id:x.id,title:x.title,start:toMin(x.visitTime),dur:Number(x.estimate)||30,done:!!x.done,task:x}));
-  const all=[...sched,...tasks].sort((a,b)=>a.start-b.start||b.dur-a.dur);
+  const now=new Date(), gc=gcalOn(localISO(now.getTime())).filter(e=>!e.allDay).map(e=>{ const d=new Date(e.start); const st=d.getHours()*60+d.getMinutes();
+    return {kind:'gcal',id:e.id,title:e.title,start:st,dur:Math.max(15,Math.min(24*60-st,Math.round((e.end-e.start)/60e3)))}; });
+  const all=[...sched,...gc,...tasks].sort((a,b)=>a.start-b.start||b.dur-a.dur);
   // side-by-side columns for overlapping blocks
   let cluster=[], clusterEnd=-1;
   const flush=()=>{ const n=Math.max(1,...cluster.map(b=>b.col+1)); cluster.forEach(b=>b.cols=n); cluster=[]; };
@@ -1615,7 +1659,7 @@ function timelineHtml(){
   if(!tlOpen) return `<div class="panel" id="tlPanel">${head}</div>`;
   let hours=''; for(let h=h0;h<=h1;h++) hours+=`<div class="tl-hour" style="top:${(h-h0)*TL_PX}px"><span>${h===24?'12 AM':fmtTime(pad2(h)+':00')}</span></div>`;
   const blockHtml=blocks.map(b=>{ const top=(b.start-h0*60)/60*TL_PX, hgt=Math.max(22,b.dur/60*TL_PX-3), w=100/b.cols;
-    return `<div class="tl-block ${b.kind}${b.done?' done':''}${hgt<40?' short':''}" ${b.kind==='task'?`data-tlblock="${b.id}"`:`data-tlsched="${b.id}"`} style="top:${top}px;height:${hgt}px;left:calc(${b.col*w}% + 2px);width:calc(${w}% - 4px)">
+    return `<div class="tl-block ${b.kind}${b.done?' done':''}${hgt<40?' short':''}" ${b.kind==='task'?`data-tlblock="${b.id}"`:b.kind==='gcal'?'data-tlgcal':`data-tlsched="${b.id}"`} style="top:${top}px;height:${hgt}px;left:calc(${b.col*w}% + 2px);width:calc(${w}% - 4px)">
       <b>${escapeHtml(b.title)}</b><small>${fmtTime(hhmm(b.start))} – ${fmtTime(hhmm(b.start+b.dur))}</small>
       ${b.kind==='task'?`<button class="tl-x" data-tlunset="${b.id}" title="Take off the timeline">×</button>`:''}</div>`; }).join('');
   const nowLine=(t===todayISO() && nowMin>=h0*60 && nowMin<=h1*60)?`<div class="tl-now" style="top:${(nowMin-h0*60)/60*TL_PX}px"></div>`:'';
@@ -1871,6 +1915,367 @@ function toast(msg){
   setTimeout(()=>t.classList.add('out'),2600); setTimeout(()=>t.remove(),3100);
 }
 
+// ================= Round 2: Google Calendar both ways · "Leave now" alerts · Templates · Map =================
+function localISO(ms){ const d=new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`; }
+function hmOf(ms){ const d=new Date(ms); return hhmm(d.getHours()*60+d.getMinutes()); }
+
+// ---------- Google Calendar: read it (secret iCal address) and send My Day to it (subscribed feed) ----------
+function gcalCfg(){ const a=AG(); return a.gcal||{}; }
+let gcalEvents=(store.get('gcalCache',{events:[]}).events)||[];
+let gcalBusy=false;
+async function refreshGcal(force){
+  const c=remCfg(); if(!c.url||!c.token||!gcalCfg().on||gcalBusy) return;
+  const cache=store.get('gcalCache',{events:[],at:0});
+  if(!force && Date.now()-(cache.at||0)<4*60e3) return;
+  gcalBusy=true;
+  try{
+    const r=await remCall('/events?days=30'+(force?'&fresh=1':''));
+    const evs=Array.isArray(r.events)?r.events:[], changed=hashOf(evs)!==hashOf(gcalEvents);
+    gcalEvents=evs; store.set('gcalCache',{events:evs,at:Date.now(),err:r.error||(r.connected===false?'Not connected in the reminder worker. Connect again below.':'')});
+    if(changed){ if(['today','calendar','tool','map'].includes(current)) renderView(); queueReminderSync(); }
+  }catch(e){ store.set('gcalCache',{...cache,err:String(e.message||e)}); }
+  finally{ gcalBusy=false; }
+}
+// Every day an event touches (all-day events can span several days).
+function gcalDays(e){
+  if(!e.allDay) return [localISO(e.start)];
+  const out=[]; let d=e.day; const last=localISO(e.end-1);
+  for(let i=0;i<31 && d<=last;i++){ out.push(d); d=addDaysISO(d,1); }
+  return out.length?out:[e.day];
+}
+function gcalOn(iso){ return gcalEvents.filter(e=>gcalDays(e).includes(iso)).sort((a,b)=>(a.allDay?0:1)-(b.allDay?0:1)||a.start-b.start); }
+function gcalTime(e){ return e.allDay?'All day':`${fmtTime(hmOf(e.start))} – ${fmtTime(hmOf(e.end))}`; }
+function gcalRow(e){
+  const lv=travelFor('g'+e.id);
+  const bits=[gcalTime(e), e.where&&escapeHtml(e.where), lv&&leaveBit(lv)].filter(Boolean);
+  return `<div class="ios-task gcal-row"><div class="sw-inner"><span class="gcal-bar" aria-hidden="true"></span>
+    <div class="ios-task-main"><span class="t">${escapeHtml(e.title)}</span><span class="s">${bits.join(' · ')}</span></div>
+    ${e.where?`<button class="ios-more ios-map" data-map="${escapeHtml(e.where)}" aria-label="Open ${escapeHtml(e.where)} in Google Maps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6c0 4.5 6 12 6 12s6-7.5 6-12a6 6 0 0 0-6-6zm0 8.3a2.3 2.3 0 1 1 0-4.6 2.3 2.3 0 0 1 0 4.6z" fill="currentColor"/></svg></button>`:''}
+  </div></div>`;
+}
+// What My Day sends to Google Calendar: tasks with a time, site visits and meetings, and the schedule.
+function computeFeed(){
+  const t=todayISO(), lo=addDaysISO(t,-14), hi=addDaysISO(t,90), out=[];
+  data.tasks.forEach(x=>{
+    if(x.done || !x.due || x.due<lo || x.due>hi) return;
+    const special=x.kind==='visit'||x.kind==='meeting';
+    if(!x.visitTime && !special) return;
+    const c=x.customer||{}, steps=(x.subtasks||[]).map(s=>(s.done?'✓ ':'• ')+s.title).join('\n');
+    const note=[c.name&&'Customer: '+c.name, c.phone&&'Phone: '+c.phone, x.note, steps].filter(Boolean).join('\n');
+    const pre=x.kind==='visit'&&!/site visit/i.test(x.title)?'Site visit · ':'';
+    if(x.visitTime){ const start=new Date(`${x.due}T${x.visitTime}:00`).getTime(), mins=Number(x.estimate)||(special?60:30);
+      out.push({id:'t'+x.id,title:pre+x.title,where:c.location||'',note,start,end:start+mins*60e3}); }
+    else out.push({id:'t'+x.id,title:pre+x.title,where:c.location||'',note,allDay:true,day:x.due});
+  });
+  data.schedule.forEach(s=>{
+    if(!s.date || s.date<lo || s.date>hi) return;
+    if(s.start){ const start=new Date(`${s.date}T${s.start}:00`).getTime(), end=s.end&&s.end>s.start?new Date(`${s.date}T${s.end}:00`).getTime():start+3600e3;
+      out.push({id:'s'+s.id,title:s.title,where:s.where||'',start,end}); }
+    else out.push({id:'s'+s.id,title:s.title,where:s.where||'',allDay:true,day:s.date});
+  });
+  return out.slice(0,400);
+}
+async function syncFeed(){
+  if(!gcalCfg().feedOn) return;
+  const items=computeFeed(), sig=hashOf(items);
+  if(store.get('feedSig','')===sig) return;
+  try{ const r=await remCall('/feed',{tz:Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Dubai',items}); store.set('feedSig',sig);
+    if(r.feed && gcalCfg().feed!==r.feed){ AG().gcal={...gcalCfg(),feed:r.feed}; agSave(); } }catch(e){}
+}
+function gcalPanelHtml(){
+  const c=remCfg(), g=gcalCfg(), ready=!!(c.url&&c.token), cache=store.get('gcalCache',{events:[],at:0});
+  const feed=g.feed||'', webcal=feed.replace(/^https:/,'webcal:'), gAdd=feed?'https://calendar.google.com/calendar/r?cid='+encodeURIComponent(webcal):'';
+  const n=gcalEvents.filter(e=>e.end>Date.now()).length;
+  return `<div class="panel" id="gcalPanel">
+    <h2>Google Calendar</h2>
+    ${!ready?'<div class="count">Fill in the phone reminders address and key above first. The same worker connects Google Calendar.</div>':`
+    <h3 class="gc-h">1 · See Google Calendar in My Day</h3>
+    <div class="count">${g.on?`Connected. ${n} upcoming event${n===1?'':'s'} in the next 30 days${cache.at?` · checked ${new Date(cache.at).toLocaleTimeString('en-GB',{hour:'numeric',minute:'2-digit'})}`:''}.${cache.err?' ⚠ '+escapeHtml(cache.err):''}`
+      :'Your meetings show on Today, the timeline and the calendar, and get "leave now" alerts. Paste your calendar\'s secret address once.'}</div>
+    ${g.on?`<div class="gc-btns"><button class="filebtn" id="gcRefresh" style="border-style:solid">Check now</button><button class="filebtn" id="gcOff" style="border-style:solid">Disconnect</button></div>`:`
+    <details class="gc-how"><summary>Where to find the secret address</summary>
+      <ol><li>On a computer, open <a href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener">Google Calendar settings</a>.</li>
+      <li>On the left under <b>Settings for my calendars</b>, click your calendar, then <b>Integrate calendar</b>.</li>
+      <li>Copy <b>Secret address in iCal format</b> (it ends in <code>basic.ics</code>) and paste it here. Keep it private, like a password.</li></ol></details>
+    <div class="gc-btns"><input type="password" id="gcUrl" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocomplete="off"><button class="addbtn" id="gcOn">Connect</button></div>`}
+    <h3 class="gc-h">2 · Put My Day in Google Calendar</h3>
+    <div class="count">${g.feedOn?'Your site visits, meetings and tasks with a time go to a "My Day" calendar. Add it once with the button below. Google refreshes it by itself every few hours.':'Send your site visits, meetings and tasks with a time to a "My Day" calendar in Google Calendar and on your iPhone.'}</div>
+    <div class="gc-btns">${g.feedOn&&feed?`<a class="addbtn" href="${escapeHtml(gAdd)}" target="_blank" rel="noopener">Add to Google Calendar</a><a class="filebtn" style="border-style:solid" href="${escapeHtml(webcal)}">Add to iPhone Calendar</a><button class="filebtn" style="border-style:solid" id="gcCopy">Copy link</button><button class="filebtn" style="border-style:solid" id="gcFeedOff">Stop</button>`
+      :`<button class="addbtn" id="gcFeedOn">Turn on</button>`}</div>
+    <span id="gcMsg" class="count" style="display:block;margin-top:6px"></span>`}
+  </div>`;
+}
+function bindGcalPanel(el){
+  const p=el.querySelector('#gcalPanel'); if(!p) return;
+  const msg=t=>{ const m=p.querySelector('#gcMsg'); if(m) m.textContent=t; };
+  const tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Dubai';
+  p.querySelector('#gcOn')?.addEventListener('click',async()=>{
+    const u=p.querySelector('#gcUrl').value.trim(); if(!u){ msg('Paste the secret address first.'); return; }
+    if(!/^(https|webcal):\/\/\S+$/i.test(u)){ msg('That does not look like a calendar address. It starts with https:// and ends in .ics'); return; }
+    msg('Connecting…');
+    try{ const r=await remCall('/calendar',{url:u,tz}); AG().gcal={...gcalCfg(),on:true}; agSave(); await refreshGcal(true); toast(`Google Calendar connected · ${r.count||0} events`); renderView(); }
+    catch(e){ msg('⚠ '+(e.message||e)+' Check the address and try again.'); }
+  });
+  p.querySelector('#gcRefresh')?.addEventListener('click',async()=>{ msg('Checking…'); await refreshGcal(true); renderView(); });
+  p.querySelector('#gcOff')?.addEventListener('click',async()=>{ try{ await remCall('/calendar',{url:''}); }catch(e){} AG().gcal={...gcalCfg(),on:false}; agSave(); gcalEvents=[]; store.set('gcalCache',{events:[],at:0}); renderView(); });
+  p.querySelector('#gcFeedOn')?.addEventListener('click',async()=>{ msg('Turning on…');
+    try{ const r=await remCall('/feed'); AG().gcal={...gcalCfg(),feedOn:true,feed:r.feed}; agSave(); store.set('feedSig',''); await syncFeed(); renderView(); }
+    catch(e){ msg('⚠ '+(e.message||e)+' The reminder worker may need the latest code (see reminders/README.md).'); } });
+  p.querySelector('#gcFeedOff')?.addEventListener('click',async()=>{ AG().gcal={...gcalCfg(),feedOn:false}; agSave(); try{ await remCall('/feed',{items:[]}); }catch(e){} store.set('feedSig',''); renderView(); });
+  p.querySelector('#gcCopy')?.addEventListener('click',async()=>{ const v=gcalCfg().feed||''; try{ await navigator.clipboard.writeText(v); msg('Copied. In Google Calendar: Other calendars → + → From URL → paste.'); }catch(e){ prompt('Copy this:',v); } });
+}
+
+// ---------- "Leave now": drive time to visits and meetings, with a phone alert ----------
+function travelCfg(){ const a=AG(); return a.travel||{}; }
+const TRAVEL_BUFFER=10; // minutes to park and walk in
+let geoCache=store.get('geoCache',{}), geoChain=Promise.resolve();
+function parseLatLng(s){ const m=String(s||'').match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/); return m?{lat:+m[1],lng:+m[2]}:null; }
+function geocode(q){
+  q=String(q||'').trim(); if(!q) return Promise.resolve(null);
+  const ll=parseLatLng(q); if(ll) return Promise.resolve(ll);
+  if(/^https?:\/\//i.test(q)) return Promise.resolve(null); // short map links can't be read; the place name works
+  const k=q.toLowerCase(), hit=geoCache[k];
+  if(hit && (hit.lat || Date.now()-hit.at<7*864e5)) return Promise.resolve(hit.lat?{lat:hit.lat,lng:hit.lng}:null);
+  const job=geoChain.then(async()=>{
+    const look=async extra=>{ const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1'+extra+'&q='+encodeURIComponent(q),{headers:{'Accept-Language':'en'}}); const j=await r.json(); return j&&j[0]?{lat:+j[0].lat,lng:+j[0].lon}:null; };
+    let res=null;
+    try{ res=await look('&countrycodes=ae'); if(!res){ await new Promise(r=>setTimeout(r,1100)); res=await look(''); } }catch(e){ await new Promise(r=>setTimeout(r,1100)); return null; }
+    geoCache[k]=res?{...res,at:Date.now()}:{at:Date.now()};
+    const keys=Object.keys(geoCache); if(keys.length>400) keys.slice(0,keys.length-400).forEach(x=>delete geoCache[x]);
+    store.set('geoCache',geoCache);
+    await new Promise(r=>setTimeout(r,1100)); // be polite to the free map service: one search a second
+    return res;
+  });
+  geoChain=job.catch(()=>null);
+  return job;
+}
+function kmBetween(a,b){ const R=6371, r=x=>x*Math.PI/180, dl=r(b.lat-a.lat), dn=r(b.lng-a.lng);
+  const h=Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dn/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
+async function driveMins(from,to){
+  const cache=store.get('travelCache',{}), k=`${from.lat.toFixed(3)},${from.lng.toFixed(3)}>${to.lat.toFixed(4)},${to.lng.toFixed(4)}`;
+  if(cache[k] && Date.now()-cache[k].at<6*3600e3) return cache[k].m;
+  let m=null;
+  try{ const r=await fetch(`https://router.project-osrm.org/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=false`); const j=await r.json();
+    if(j.routes&&j.routes[0]) m=Math.round(j.routes[0].duration/60); }catch(e){}
+  if(m==null) m=Math.round(kmBetween(from,to)*1.35/60*60); // no route service: straight line at ~60 km/h
+  cache[k]={m,at:Date.now()}; const ks=Object.keys(cache); if(ks.length>200) ks.slice(0,ks.length-200).forEach(x=>delete cache[x]);
+  store.set('travelCache',cache); return m;
+}
+function trafficFactor(at){ const h=new Date(at).getHours(); return (h>=7&&h<10)||(h>=16&&h<20)?1.3:1.15; }
+async function travelOrigin(){
+  const c=travelCfg();
+  if(c.from!=='home'){
+    let ok=false; try{ const p=await navigator.permissions.query({name:'geolocation'}); ok=p.state==='granted'; }catch(e){ ok=!!store.get('geoAllowed',false); }
+    if(ok){ const l=await getLocation(); if(l) return l; }
+  }
+  return c.home?geocode(c.home):null;
+}
+function travelTargets(){
+  const now=Date.now(), until=now+36*3600e3, out=[];
+  data.tasks.forEach(x=>{ const loc=x.customer&&x.customer.location;
+    if(x.done||!x.due||!x.visitTime||!loc) return;
+    const start=new Date(`${x.due}T${x.visitTime}:00`).getTime(); if(start>now && start<until) out.push({id:'t'+x.id,title:x.title,place:loc,start}); });
+  gcalEvents.forEach(e=>{ if(!e.allDay && e.where && e.start>now && e.start<until) out.push({id:'g'+e.id,title:e.title,place:e.where,start:e.start}); });
+  return out.sort((a,b)=>a.start-b.start).slice(0,12);
+}
+let travelBusy=false;
+async function updateTravel(){
+  if(!travelCfg().on || travelBusy) return;
+  const targets=travelTargets(); if(!targets.length){ store.set('travelPlan',{}); return; }
+  travelBusy=true;
+  try{
+    const from=await travelOrigin(); if(!from) return;
+    const plan={};
+    for(const t of targets){
+      const to=await geocode(t.place); if(!to) continue;
+      const m=await driveMins(from,to), total=Math.round(m*trafficFactor(t.start))+TRAVEL_BUFFER;
+      plan[t.id]={...t,mins:Math.round(m*trafficFactor(t.start)),leaveAt:t.start-total*60e3};
+    }
+    const before=store.get('travelPlan',{}); store.set('travelPlan',plan);
+    if(hashOf(before)!==hashOf(plan) && ['today','tasks','tool'].includes(current)) renderView();
+  }finally{ travelBusy=false; }
+}
+function travelFor(id){ if(!travelCfg().on) return null; const p=store.get('travelPlan',{})[id]; return p && p.start>Date.now()?p:null; }
+function leaveBit(p){ const late=p.leaveAt<=Date.now(); return `<span class="${late?'late':'leave'}">🚗 ${late?'leave now':'leave '+fmtTime(hmOf(p.leaveAt))} · ${p.mins} min</span>`; }
+function travelReminders(){
+  if(!travelCfg().on) return [];
+  const now=Date.now(), plan=store.get('travelPlan',{});
+  return Object.values(plan).filter(p=>p.leaveAt>now).map(p=>({key:`leave-${hashOf(p.id)}-${p.start}`,at:Math.floor(p.leaveAt/60e3)*60e3,
+    title:'🚗 Leave now: '+p.title, body:`About ${p.mins} min drive to ${p.place} · starts ${fmtTime(hmOf(p.start))}`, url:'#today'}));
+}
+function travelPanelHtml(){
+  const c=travelCfg(), plan=Object.values(store.get('travelPlan',{})).filter(p=>p.start>Date.now());
+  return `<div class="panel" id="travelPanel">
+    <h2>"Leave now" alerts</h2>
+    <div class="count">For site visits, meetings and calendar events that have a time and a place, My Day works out the drive and tells you when to leave (traffic and ${TRAVEL_BUFFER} min to park included). The alert comes through phone reminders.</div>
+    <label class="gc-check"><input type="checkbox" id="trOn" ${c.on?'checked':''}> Turn on "leave now" alerts</label>
+    <div class="gc-btns" style="align-items:center"><span style="font-size:13px;color:var(--ink-soft)">Start from</span>
+      <select id="trFrom"><option value="gps" ${c.from!=='home'?'selected':''}>Where I am (location)</option><option value="home" ${c.from==='home'?'selected':''}>This address</option></select>
+      <input type="text" id="trHome" placeholder="Office or home, e.g. Khalifa City A, Abu Dhabi" value="${escapeHtml(c.home||'')}"></div>
+    <div class="count" style="margin-top:6px">If location is off or not allowed, it uses the address. Drive times are estimates from OpenStreetMap.</div>
+    ${c.on&&plan.length?`<div class="count" style="margin-top:8px">${plan.map(p=>`🚗 ${escapeHtml(p.title)}: leave ${fmtTime(hmOf(p.leaveAt))} (${p.mins} min)`).join('<br>')}</div>`:''}
+  </div>`;
+}
+function bindTravelPanel(el){
+  const p=el.querySelector('#travelPanel'); if(!p) return;
+  const saveT=async(askLoc)=>{ const a=AG(); a.travel={on:p.querySelector('#trOn').checked,from:p.querySelector('#trFrom').value,home:p.querySelector('#trHome').value.trim()}; agSave();
+    if(askLoc && a.travel.on && a.travel.from!=='home'){ const l=await getLocation(true); if(l) store.set('geoAllowed',true); else toast('Location is not allowed, so the address will be used.'); }
+    store.set('travelPlan',{}); await updateTravel(); queueReminderSync(); renderView(); };
+  p.querySelector('#trOn').onchange=()=>saveT(true);
+  p.querySelector('#trFrom').onchange=()=>saveT(true);
+  p.querySelector('#trHome').onchange=()=>saveT(false);
+}
+
+// ---------- Templates: steps and follow-ups for site visits, quotations, projects and meetings ----------
+const DEFAULT_TEMPLATES=[
+  {id:'visit',name:'Site visit',auto:'visit',steps:['Measure the areas','Take photos of each area','Check irrigation and the water point','Note what the customer wants and the budget','Agree the next step'],
+    follow:[{text:'Send quotation to {customer}',days:2}]},
+  {id:'quote',name:'Quotation',auto:'',steps:['Check the measurements and photos','Price plants, materials and labour','Write the quotation and BOQ','Check it before sending','Send it to the customer'],
+    follow:[{text:'Follow up on the quotation with {customer}',days:3}]},
+  {id:'project',name:'New project',auto:'',steps:['Confirm the scope and the signed quotation','Collect the advance payment','Order plants and materials','Book the team and the start date','Hand over with photos','Send the final invoice'],
+    follow:[{text:'Ask {customer} for a review',days:7}]},
+  {id:'meeting',name:'Client meeting',auto:'meeting',steps:['Prepare the portfolio and samples','Note what the client wants and the budget','Agree the next step'],
+    follow:[{text:'Send the meeting notes to {customer}',days:1}]},
+];
+function templates(){ const a=AG(); if(!Array.isArray(a.templates)) a.templates=JSON.parse(JSON.stringify(DEFAULT_TEMPLATES)); return a.templates; }
+function tplById(id){ return templates().find(t=>t.id===id); }
+function tplWho(x){ const c=x.customer||{}; return c.name || x.title.replace(/^(site visit|meeting|appointment)(\s+with)?\s*[·:—-]?\s*/i,'').split(' · ')[0].trim() || c.location || 'the customer'; }
+function applyTemplate(x, tpl){
+  if(!x||!tpl) return 0;
+  x.subtasks=x.subtasks||[]; const have=new Set(x.subtasks.map(s=>s.title.toLowerCase())); let n=0;
+  tpl.steps.forEach((s,i)=>{ if(s && !have.has(s.toLowerCase())){ x.subtasks.push({id:Date.now()+i,title:s,done:false}); n++; } });
+  x.tpl=tpl.id; return n;
+}
+// When a task made from a template is ticked off, its follow-ups are added (once).
+function templateFollowups(x){
+  const tpl=x.tpl&&tplById(x.tpl); if(!tpl||x.tplDone||!(tpl.follow||[]).length) return 0;
+  const s=x.surveyId&&data.surveys.find(v=>v.id===x.surveyId), who=tplWho(x); let n=0;
+  tpl.follow.forEach((f,i)=>{
+    if(!f.text) return;
+    if(/quotation/i.test(f.text) && /^send/i.test(f.text) && s && s.quotationTaskId && data.tasks.some(t=>t.id===s.quotationTaskId)) return; // the site survey already made one
+    const title=f.text.replace(/\{customer\}/g,who);
+    data.tasks.push({id:Date.now()+i+1,title,tag:x.tag||'work',priority:'reminder',due:addDaysISO(todayISO(),Math.max(0,Number(f.days)||0)),visitTime:'09:00',remindBefore:'0',recur:'',
+      project:x.project||'',customer:x.customer||null,surveyId:x.surveyId||null,kind:/quotation/i.test(title)&&/^send/i.test(title)?'quote':'',done:false,fromTpl:x.id});
+    n++;
+  });
+  x.tplDone=true;
+  if(n) toast(`Added ${n} follow-up${n>1?'s':''} from the ${tpl.name} template`);
+  return n;
+}
+function tplPickerHtml(it){
+  const ts=templates(); if(!ts.length) return '';
+  return `<div class="tpl-pick"><select id="tplPick" aria-label="Add steps from a template"><option value="">Add steps from a template…</option>${ts.map(t=>`<option value="${escapeHtml(t.id)}" ${it.tpl===t.id?'selected':''}>${escapeHtml(t.name)}</option>`).join('')}</select>
+    ${it.tpl&&tplById(it.tpl)&&(tplById(it.tpl).follow||[]).length&&!it.tplDone?`<span class="count" style="margin:0">When done: ${tplById(it.tpl).follow.map(f=>`"${escapeHtml(f.text.replace(/\{customer\}/g,tplWho(it)))}" in ${Number(f.days)||0} day${Number(f.days)===1?'':'s'}`).join(', ')}</span>`:''}</div>`;
+}
+function bindTplPicker(el,it){
+  const s=el.querySelector('#tplPick'); if(!s) return;
+  s.onchange=()=>{ const t=tplById(s.value); if(!t) return; const n=applyTemplate(it,t); save('tasks'); toast(n?`Added ${n} step${n>1?'s':''} from ${t.name}`:`${t.name} steps are already here`); renderView(); };
+}
+function renderTemplates(el){
+  const ts=templates();
+  const auto={'':'Only when I pick it',visit:'Every new site visit',meeting:'Every new meeting'};
+  el.innerHTML=`<header class="lg-head"><h1 class="lg-title">Templates</h1></header>
+    <p class="ios-foot" style="margin-top:0">Ready-made steps and follow-ups. New site visits and meetings get theirs by themselves. Any task can use one from its page. Write <b>{customer}</b> where the customer's name should go.</p>
+    ${ts.map((t,i)=>`<div class="ios-group-h">${escapeHtml(t.name)}</div>
+    <div class="ios-group tpl-card" data-tpl="${i}">
+      <input class="ios-field tpl-name" data-f="name" value="${escapeHtml(t.name)}" aria-label="Template name">
+      <label class="tpl-row"><span>Use for</span><select data-f="auto">${Object.entries(auto).map(([k,v])=>`<option value="${k}" ${t.auto===k?'selected':''}>${v}</option>`).join('')}</select></label>
+      <label class="tpl-lbl">Steps, one per line<textarea data-f="steps" rows="${Math.max(3,t.steps.length+2)}">${escapeHtml(t.steps.join('\n'))}</textarea></label>
+      <label class="tpl-lbl">When it's done, add (text | days later)<textarea data-f="follow" rows="${Math.max(2,(t.follow||[]).length+1)}">${escapeHtml((t.follow||[]).map(f=>`${f.text} | ${f.days}`).join('\n'))}</textarea></label>
+      <button class="ios-row center" data-tdel="${i}"><span class="ios-row-title" style="color:#FF3B30">Delete template</span></button>
+    </div>`).join('')}
+    <div class="ios-group"><button class="ios-row center" id="tplNew"><span class="ios-row-title strong">New template</span></button>
+      <button class="ios-row center" id="tplReset"><span class="ios-row-title">Put back the starting templates</span></button></div>`;
+  el.querySelectorAll('[data-tpl]').forEach(card=>{
+    const t=ts[Number(card.dataset.tpl)];
+    card.querySelectorAll('[data-f]').forEach(inp=>inp.onchange=()=>{
+      const f=inp.dataset.f, v=inp.value;
+      if(f==='name') t.name=v.trim()||'Template';
+      if(f==='auto'){ if(v) ts.forEach(o=>{ if(o!==t && o.auto===v) o.auto=''; }); t.auto=v; }
+      if(f==='steps') t.steps=v.split('\n').map(s=>s.trim()).filter(Boolean);
+      if(f==='follow') t.follow=v.split('\n').map(s=>s.trim()).filter(Boolean).map(s=>{ const m=s.match(/^(.*?)\s*\|\s*(\d+)\s*$/); return m?{text:m[1],days:+m[2]}:{text:s,days:2}; });
+      agSave(); toast('Saved'); if(f==='auto'||f==='name') renderView();
+    });
+  });
+  el.querySelectorAll('[data-tdel]').forEach(b=>b.onclick=()=>{ const i=Number(b.dataset.tdel); const gone=ts.splice(i,1)[0]; agSave(); renderView();
+    undoToast(`Deleted "${gone.name}"`,()=>{ ts.splice(i,0,gone); agSave(); renderView(); }); });
+  el.querySelector('#tplNew').onclick=()=>{ ts.push({id:'t'+Date.now().toString(36),name:'New template',auto:'',steps:[],follow:[]}); agSave(); renderView(); setTimeout(()=>{ const c=el.querySelectorAll('.tpl-name'); c[c.length-1]?.select(); },50); };
+  el.querySelector('#tplReset').onclick=()=>{ if(!confirm('Put back the four starting templates? Your own templates stay.')) return;
+    DEFAULT_TEMPLATES.forEach(d=>{ const i=ts.findIndex(t=>t.id===d.id); const copy=JSON.parse(JSON.stringify(d)); if(i>=0) ts[i]=copy; else ts.push(copy); }); agSave(); renderView(); };
+}
+
+// ---------- Map: visits, surveys and meetings on one map (OpenStreetMap through Leaflet) ----------
+let mapFilter=store.get('mapFilter','upcoming'), mapObj=null, mapLayer=null, mapRun=0;
+function loadLeaflet(){
+  if(window.L) return Promise.resolve(window.L);
+  if(loadLeaflet.p) return loadLeaflet.p;
+  loadLeaflet.p=new Promise((res,rej)=>{
+    const css=document.createElement('link'); css.rel='stylesheet'; css.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+    css.integrity='sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='; css.crossOrigin=''; document.head.appendChild(css);
+    const s=document.createElement('script'); s.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    s.integrity='sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='; s.crossOrigin='';
+    s.onload=()=>res(window.L); s.onerror=()=>{ loadLeaflet.p=null; rej(new Error('The map could not load. Check the internet connection.')); };
+    document.head.appendChild(s);
+  });
+  return loadLeaflet.p;
+}
+const MAP_KINDS={visit:{c:'#FF9500',l:'Site visit'},survey:{c:'#FF3B30',l:'Site survey'},meeting:{c:'#AF52DE',l:'Meeting'},gcal:{c:'#007AFF',l:'Calendar'},task:{c:'#8E8E93',l:'Task'}};
+function mapItems(){
+  const t=todayISO(), up=mapFilter==='upcoming', visits=mapFilter==='visits', out=[];
+  data.tasks.forEach(x=>{ const loc=x.customer&&x.customer.location; if(!loc) return;
+    if(up && (x.done || (x.due && x.due<t))) return;
+    const kind=x.kind==='visit'?'visit':x.kind==='meeting'?'meeting':'task';
+    if(visits && kind!=='visit') return;
+    out.push({key:'t'+x.id,kind,title:x.title,place:loc,date:x.due||'',time:x.visitTime||'',open:()=>{ currentTaskId=String(x.id); navigateTo('tasks'); }}); });
+  data.surveys.forEach(s=>{ if(up && s.date && s.date<addDaysISO(t,-30)) return;
+    const place=s.loc?`${s.loc.lat},${s.loc.lng}`:(s.city||''); if(!place) return;
+    out.push({key:'s'+s.id,kind:'survey',title:s.customer||'Site survey',place,label:s.city||'',date:s.date||'',open:()=>{ currentSurveyId=s.id; navigateTo('surveys'); }}); });
+  if(!visits) gcalEvents.forEach(e=>{ if(!e.where || (up && e.end<Date.now())) return;
+    out.push({key:'g'+e.id,kind:'gcal',title:e.title,place:e.where,date:e.allDay?e.day:localISO(e.start),time:e.allDay?'':hmOf(e.start)}); });
+  return out;
+}
+function renderMap(el){
+  const run=++mapRun;
+  el.innerHTML=`<header class="lg-head"><h1 class="lg-title">Map</h1></header>
+    <div class="ios-seg" role="tablist">${[['upcoming','Coming up'],['visits','All visits'],['all','Everything']].map(([k,l])=>`<button role="tab" aria-selected="${mapFilter===k}" data-mf="${k}" class="${mapFilter===k?'on':''}">${l}</button>`).join('')}</div>
+    <div class="map-box"><div id="mapEl" class="map-el"></div><button class="map-me" id="mapMe" aria-label="Show where I am"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5l-17 7.2 7 2.3 2.3 7z" fill="currentColor"/></svg></button></div>
+    <div class="map-legend">${Object.values(MAP_KINDS).map(k=>`<span><i style="background:${k.c}"></i>${k.l}</span>`).join('')}</div>
+    <div class="count" id="mapMsg" style="margin:6px 16px">Loading the map…</div>
+    <div class="ios-group" id="mapList"></div>`;
+  el.querySelectorAll('[data-mf]').forEach(b=>b.onclick=()=>{ haptic(); mapFilter=b.dataset.mf; store.set('mapFilter',mapFilter); renderView(); });
+  const msg=t=>{ const m=el.querySelector('#mapMsg'); if(m) m.textContent=t; };
+  loadLeaflet().then(async L=>{
+    if(run!==mapRun) return;
+    if(mapObj){ try{ mapObj.remove(); }catch(e){} mapObj=null; }
+    mapObj=L.map(el.querySelector('#mapEl'),{zoomControl:true,attributionControl:true}).setView([24.45,54.38],10);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(mapObj);
+    mapLayer=L.layerGroup().addTo(mapObj);
+    el.querySelector('#mapMe').onclick=async()=>{ const l=await getLocation(true); if(!l){ toast('Location is not allowed for this app.'); return; } store.set('geoAllowed',true);
+      L.circleMarker([l.lat,l.lng],{radius:7,color:'#fff',weight:3,fillColor:'#007AFF',fillOpacity:1}).addTo(mapLayer); mapObj.setView([l.lat,l.lng],13); };
+    const items=mapItems(), placed=[], missed=[];
+    if(!items.length){ msg(mapFilter==='upcoming'?'Nothing coming up has a place yet. Add a place to a visit or meeting (or "at …" when you write it).':'Nothing with a place yet.'); return; }
+    msg(`Finding ${items.length} place${items.length>1?'s':''}…`);
+    const list=el.querySelector('#mapList');
+    for(const it of items){
+      const ll=await geocode(it.place); if(run!==mapRun) return;
+      if(!ll){ missed.push(it); continue; }
+      placed.push(ll); const k=MAP_KINDS[it.kind];
+      const when=[it.date&&fmtDate(it.date),it.time&&fmtTime(it.time)].filter(Boolean).join(' · ');
+      const pop=document.createElement('div'); pop.className='map-pop';
+      pop.innerHTML=`<b>${escapeHtml(it.title)}</b><span>${escapeHtml(k.l)}${when?' · '+escapeHtml(when):''}</span><span>${escapeHtml(it.label||it.place)}</span>
+        <div>${it.open?'<button data-o>Open</button>':''}<a href="${escapeHtml(mapsLink(it.place))}" target="_blank" rel="noopener">Directions</a></div>`;
+      pop.querySelector('[data-o]')?.addEventListener('click',()=>it.open());
+      L.circleMarker([ll.lat,ll.lng],{radius:9,color:'#fff',weight:2.5,fillColor:k.c,fillOpacity:1}).bindPopup(pop).addTo(mapLayer);
+      if(placed.length===1) mapObj.setView([ll.lat,ll.lng],12); else mapObj.fitBounds(placed.map(p=>[p.lat,p.lng]),{padding:[36,36],maxZoom:14});
+      msg(`${placed.length} on the map${missed.length?` · ${missed.length} not found`:''}`);
+    }
+    msg(placed.length?`${placed.length} on the map${missed.length?` · ${missed.length} not found (below)`:''}. Tap a pin for directions.`:'None of these places could be found on the map. Add the area name or paste a Google Maps location.');
+    list.innerHTML=missed.map(it=>`<button class="ios-row" data-miss="${escapeHtml(it.key)}"><span class="ios-row-main"><span class="ios-row-title">${escapeHtml(it.title)}</span><span class="ios-row-sub">Not found: ${escapeHtml(it.place)}</span></span>${SF.chev}</button>`).join('');
+    list.style.display=missed.length?'':'none';
+    list.querySelectorAll('[data-miss]').forEach(b=>b.onclick=()=>{ const it=missed.find(m=>m.key===b.dataset.miss); if(it&&it.open) it.open(); else if(it) openPlace(it.place); });
+  }).catch(e=>msg(String(e.message||e)));
+}
+
 // ---------- Phone reminders when the app is closed (via the Cloudflare reminder sender) ----------
 function remCfg(){ const a=AG(); return a.remind||{}; }
 function deviceId(){ let d=store.get('deviceId',''); if(!d){ d=(/iPhone|iPad/.test(navigator.userAgent)?'iphone':/Android/.test(navigator.userAgent)?'android':'computer')+'-'+Math.random().toString(36).slice(2,8); store.set('deviceId',d); } return d; }
@@ -1889,13 +2294,14 @@ function computeReminders(){
     const lead={'30':'In 30 min: ','60':'In 1 hour: ','180':'In 3 hours: ','1440':'Tomorrow: ','2880':'In 2 days: '}[String(x.remindBefore)]||'';
     out.push({key:`t${x.id}-${at}`,at,title:'⏰ '+lead+x.title,body:[when,c.location&&'📍 '+c.location,c.phone&&'📞 '+c.phone].filter(Boolean).join(' · '),url:'#tasks'});
   });
+  out.push(...travelReminders());
   return out.sort((a,b)=>a.at-b.at).slice(0,300);
 }
 let remTimer=null;
-function queueReminderSync(){ clearTimeout(remTimer); remTimer=setTimeout(syncReminders,2500); }
+function queueReminderSync(){ clearTimeout(remTimer); remTimer=setTimeout(async()=>{ try{ await updateTravel(); }catch(e){} syncReminders(); },2500); }
 async function syncReminders(){
   const c=remCfg(); if(!c.url||!c.token) return;
-  syncNext();
+  syncNext(); syncFeed();
   const list=computeReminders(), sig=JSON.stringify(list);
   if(store.get('remSig','')===sig) return;
   try{ await remCall('/reminders',{list}); store.set('remSig',sig); store.set('remErr',''); }
@@ -1915,6 +2321,8 @@ function computeNext(){
     const at=new Date(`${s.date}T${s.start||'00:00'}:00`).getTime();
     out.push({kind:'meeting',title:s.title,where:s.where||'',at,timed:!!s.start,day:s.date});
   });
+  gcalEvents.forEach(e=>{ const day=e.allDay?e.day:localISO(e.start); if(day<t || day>end || (!e.allDay && e.start<now-3600e3)) return;
+    out.push({kind:'meeting',title:e.title,where:e.where||'',at:e.allDay?new Date(e.day+'T00:00:00').getTime():e.start,timed:!e.allDay,day}); });
   return out.sort((a,b)=>a.at-b.at).slice(0,200);
 }
 async function syncNext(){
@@ -2582,6 +2990,7 @@ function dayItems(iso){
   data.tasks.filter(t=>t.due===iso).forEach(t=>list.push({type:'task',time:t.visitTime||'',title:t.title,ref:t}));
   data.schedule.filter(s=>s.date===iso).forEach(s=>list.push({type:'schedule',time:s.start||'',title:s.title,ref:s}));
   data.surveys.filter(s=>s.date===iso).forEach(s=>list.push({type:'survey',time:'',title:`Site survey — ${s.customer||'Untitled'}`,ref:s}));
+  gcalOn(iso).forEach(e=>list.push({type:'gcal',time:e.allDay?'':hmOf(e.start),title:e.title,ref:e}));
   list.sort((a,b)=>(a.time||'99:99').localeCompare(b.time||'99:99'));
   return list;
 }
@@ -2601,7 +3010,7 @@ function renderCalendar(el){
   }
   const selItems = dayItems(selectedCalDate);
   const selLabel = new Date(selectedCalDate+'T00:00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
-  const typeIcon = {task:'☑',schedule:'⏰',survey:'📐'};
+  const typeIcon = {task:'☑',schedule:'⏰',survey:'📐',gcal:'📅'};
   el.innerHTML = `<div class="eyebrow">CALENDAR</div><h1 class="title">${now.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h1><div class="sub">Tap any day to see what's on it</div>
     <div class="panel"><div class="calgrid">${cells}</div></div>
     <div class="panel">
@@ -2650,7 +3059,7 @@ function renderTaskDetail(el){
   const c = it.customer||{};
   el.innerHTML = `<button class="backlink" id="backBtn">← All tasks</button>
     <div class="eyebrow">TASK</div><h1 class="title">${escapeHtml(it.title)}</h1>
-    <div class="sub">${[fmtDate(it.due),it.visitTime&&fmtTime(it.visitTime),it.tag,it.priority,it.project,it.spent&&`${fmtMins(it.spent)} focused`].filter(Boolean).join(' · ')}</div>
+    <div class="sub">${[fmtDate(it.due),it.visitTime&&fmtTime(it.visitTime),!it.done&&travelFor('t'+it.id)&&`🚗 leave ${fmtTime(hmOf(travelFor('t'+it.id).leaveAt))} (${travelFor('t'+it.id).mins} min drive)`,it.tag,it.priority,it.project,it.spent&&`${fmtMins(it.spent)} focused`].filter(Boolean).join(' · ')}</div>
     <div class="panel">
       <div class="snz-row" style="margin-top:0">
         ${it.done?'':`<button class="pill primary" id="tdFocus">${focusState()&&focusState().taskId==it.id?'⏹ Stop focus':'▶ Start focus'}</button>`}
@@ -2662,6 +3071,7 @@ function renderTaskDetail(el){
       <div class="count">${(it.subtasks||[]).length?`${(it.subtasks||[]).filter(s=>s.done).length} of ${(it.subtasks||[]).length} done`:'Break this task into small steps.'}</div>
       ${(it.subtasks||[]).map((s,i)=>`<div class="step${s.done?' done':''}"><input type="checkbox" data-sub="${i}" ${s.done?'checked':''}><span>${escapeHtml(s.title)}</span><button class="del" data-subdel="${i}">remove</button></div>`).join('')}
       <form class="inline" id="subForm" style="margin-top:10px;margin-bottom:0"><input type="text" name="title" placeholder="Add a step…" required autocomplete="off"><button type="submit">Add</button></form>
+      ${tplPickerHtml(it)}
     </div>
     <div class="panel">
       <h2>Customer details</h2>
@@ -2704,6 +3114,7 @@ function renderTaskDetail(el){
       <button class="del" id="delTask" style="margin-left:14px">Remove task</button>
     </div>`;
   el.querySelector('#backBtn').onclick=()=>{ currentTaskId=null; renderView(); };
+  bindTplPicker(el,it);
   el.querySelector('#custForm').onsubmit=(e)=>{
     e.preventDefault(); const f=new FormData(e.target);
     it.customer = {name:f.get('name'),phone:f.get('phone'),location:f.get('location'),villa:f.get('villa')};
@@ -2715,7 +3126,7 @@ function renderTaskDetail(el){
     it.notifiedVisit=false;
     save('tasks'); renderView();
   };
-  el.querySelector('#markDone').onclick=()=>{ it.done=!it.done; save('tasks'); renderNav(); renderView(); };
+  el.querySelector('#markDone').onclick=()=>{ it.done=!it.done; if(it.done) templateFollowups(it); save('tasks'); renderNav(); renderView(); };
   const fb=el.querySelector('#tdFocus'); if(fb) fb.onclick=()=>{ const f=focusState(); if(f&&f.taskId==it.id) stopFocus(false); else startFocus(it.id); };
   el.querySelectorAll('[data-tdsnz]').forEach(b=>b.onclick=()=>{ applySnooze(it,b.dataset.tdsnz); toast(`Snoozed to ${it.due===todayISO()?'today':fmtDate(it.due)}${b.dataset.tdsnz==='later'?' at '+fmtTime(it.visitTime):''}`); });
   el.querySelectorAll('[data-sub]').forEach(cb=>cb.onchange=()=>{ it.subtasks[cb.dataset.sub].done=cb.checked; save('tasks'); renderView(); });
@@ -2988,6 +3399,8 @@ function renderSettings(el){
       ${notifSupported && notifPerm==='default'?'<button class="addbtn" id="enableNotif">Enable notifications</button>':''}
     </div>
     ${remindersPanelHtml()}
+    ${gcalPanelHtml()}
+    ${travelPanelHtml()}
     ${shortcutsPanelHtml()}
     <div class="panel">
       <h2>Background photos</h2>
@@ -3080,7 +3493,7 @@ function renderSettings(el){
     if(p && /^\d{4,6}$/.test(p)){ store.set('pin', p); renderView(); } else if(p){ alert('PIN must be 4–6 digits.'); }
   };
   const rp = el.querySelector('#removePin'); if(rp) rp.onclick=()=>{ localStorage.removeItem('mdm_pin'); renderView(); };
-  bindRemindersPanel(el); bindShortcutsPanel(el);
+  bindRemindersPanel(el); bindShortcutsPanel(el); bindGcalPanel(el); bindTravelPanel(el);
   const nb = el.querySelector('#enableNotif'); if(nb) nb.onclick=()=>{ Notification.requestPermission().then(()=>{ renderView(); checkNotify(); }); };
 }
 
@@ -3581,9 +3994,10 @@ renderNav();
 renderView();
 applyBackground();
 renderFocusBar();
-setTimeout(syncReminders, 4000);
+setTimeout(async()=>{ await refreshGcal().catch(()=>{}); try{ await updateTravel(); }catch(e){} syncReminders(); }, 3000);
 setTimeout(pullInbox, 1500);
-document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ queueReminderSync(); pullInbox(); } });
+setInterval(()=>{ if(document.visibilityState==='visible') refreshGcal(); }, 5*60e3);
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ refreshGcal().finally(queueReminderSync); pullInbox(); } });
 // Home-screen icon shortcuts (long-press the app icon): ?do=add | plan | review | focus
 (function runShortcut(){
   const q=new URLSearchParams(location.search), act=q.get('do');

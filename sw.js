@@ -4,7 +4,7 @@
 // - Everything else (Google, Gemini, weather, the cloud database) is left alone.
 const CACHE = 'dm-v2';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon-192-v2.png', 'icon-512-v2.png', 'apple-touch-icon-v2.png'];
-const LIBS = /^https:\/\/(www\.gstatic\.com\/firebasejs\/|fonts\.googleapis\.com\/|fonts\.gstatic\.com\/)/;
+const LIBS = /^https:\/\/(www\.gstatic\.com\/firebasejs\/|unpkg\.com\/leaflet@|fonts\.googleapis\.com\/|fonts\.gstatic\.com\/)/;
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

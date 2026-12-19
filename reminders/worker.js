@@ -9,6 +9,8 @@
 //   POST /inbox/take                     -> the app collects (and clears) the waiting tasks
 //   POST /next   {tz, items}             -> the app sends its upcoming tasks and meetings
 //   GET  /next   (?format=text)          -> "what's next" for Siri, Shortcuts and widgets
+//   POST /calendar {url}  GET /events     -> read Google Calendar through its secret iCal address
+//   POST /feed {items}   GET /feed.ics?f= -> the app's own visits and meetings as a calendar Google can subscribe to
 // Shortcuts and widgets can send the key as the X-Token header or as ?key=… in the address.
 
 const APP_URL = 'https://moeaawad87-eng.github.io/daily-manager/';
@@ -53,6 +55,179 @@ async function nextInfo(env) {
   if (!parts.length) parts.push('Nothing else planned today.');
   if (inbox.length) parts.push(`${inbox.length} new task${inbox.length > 1 ? 's' : ''} waiting for the app.`);
   return { text: parts.join(' '), task, meeting, todoToday: todo.length, firstTodo: todo[0] ? todo[0].title : '', inbox: inbox.length, updated: n.updated };
+}
+
+// ---- Google Calendar, both ways ----
+// Read:  the app saves the calendar's "secret address in iCal format" (POST /calendar {url});
+//        GET /events?days=21 returns the events (repeats expanded), refreshed every 5 minutes.
+// Write: the app sends its timed tasks, visits and meetings (POST /feed {items}); Google Calendar
+//        (or the iPhone Calendar) subscribes to GET /feed.ics?f=<feed key>, which needs no other key.
+const DAYS2 = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+const DAY_MS = 864e5;
+function icsUnfold(t) { return String(t || '').replace(/\r?\n[ \t]/g, ''); }
+function icsProp(line) {
+  let q = false, i = 0;
+  for (; i < line.length; i++) { const c = line[i]; if (c === '"') q = !q; else if (c === ':' && !q) break; }
+  if (i >= line.length) return null;
+  const [name, ...ps] = line.slice(0, i).split(';'); const params = {};
+  ps.forEach(p => { const j = p.indexOf('='); if (j > 0) params[p.slice(0, j).toUpperCase()] = p.slice(j + 1).replace(/^"|"$/g, ''); });
+  return { name: name.toUpperCase(), params, value: line.slice(i + 1) };
+}
+const icsText = v => String(v || '').replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1').trim();
+function tzOffset(tz, ms) {
+  try {
+    const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(ms));
+    const g = t => +p.find(x => x.type === t).value;
+    return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour') % 24, g('minute'), g('second')) - ms;
+  } catch (e) { return 4 * 3600e3; } // unknown zone name (e.g. Outlook's): use UAE time
+}
+function wallToUtc(w, tz) {
+  const guess = Date.UTC(w.y, w.m - 1, w.d, w.h, w.mi, w.s || 0);
+  if (tz === 'UTC') return guess;
+  const off = tzOffset(tz, guess); let t = guess - off;
+  const off2 = tzOffset(tz, t); if (off2 !== off) t = guess - off2;
+  return t;
+}
+function icsDate(p, defTz) {
+  const m = String(p.value || '').trim().match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/);
+  if (!m) return null;
+  return { w: { y: +m[1], m: +m[2], d: +m[3], h: +(m[4] || 0), mi: +(m[5] || 0), s: +(m[6] || 0) }, allDay: !m[4], tz: m[7] ? 'UTC' : (p.params.TZID || defTz) };
+}
+function parseIcs(text, defTz) {
+  const lines = icsUnfold(text).split(/\r?\n/), evs = []; let cur = null, depth = 0;
+  for (const line of lines) {
+    if (line === 'BEGIN:VEVENT') { cur = { exdates: [] }; depth = 0; continue; }
+    if (!cur) continue;
+    if (line.startsWith('BEGIN:')) { depth++; continue; }      // e.g. VALARM inside the event
+    if (line.startsWith('END:') && line !== 'END:VEVENT') { depth--; continue; }
+    if (line === 'END:VEVENT') { if (cur.start) evs.push(cur); cur = null; continue; }
+    if (depth > 0) continue;
+    const p = icsProp(line); if (!p) continue;
+    if (p.name === 'DTSTART') cur.start = icsDate(p, defTz);
+    else if (p.name === 'DTEND') cur.end = icsDate(p, defTz);
+    else if (p.name === 'DURATION') cur.dur = p.value;
+    else if (p.name === 'SUMMARY') cur.title = icsText(p.value);
+    else if (p.name === 'LOCATION') cur.where = icsText(p.value);
+    else if (p.name === 'UID') cur.uid = p.value;
+    else if (p.name === 'STATUS') cur.status = p.value.toUpperCase();
+    else if (p.name === 'RRULE') cur.rrule = Object.fromEntries(p.value.split(';').map(s => s.split('=')).map(([k, v]) => [k.toUpperCase(), v]));
+    else if (p.name === 'EXDATE') p.value.split(',').forEach(v => { const d = icsDate({ value: v, params: p.params }, defTz); if (d) cur.exdates.push(d); });
+    else if (p.name === 'RECURRENCE-ID') cur.recId = icsDate(p, defTz);
+  }
+  return evs;
+}
+function durMs(ev) {
+  if (ev.end) { const s = ev.start.allDay ? wallToUtc(ev.start.w, 'UTC') : wallToUtc(ev.start.w, ev.start.tz), e = ev.end.allDay ? wallToUtc(ev.end.w, 'UTC') : wallToUtc(ev.end.w, ev.end.tz); return Math.max(0, e - s); }
+  const m = String(ev.dur || '').match(/P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?/);
+  if (m && ev.dur) return ((+m[1] || 0) * 7 * DAY_MS) + ((+m[2] || 0) * DAY_MS) + ((+m[3] || 0) * 3600e3) + ((+m[4] || 0) * 60e3) + ((+m[5] || 0) * 1e3);
+  return ev.start.allDay ? DAY_MS : 0;
+}
+// Start times (as wall clock in the event's zone) of every repeat that might fall in [from, to].
+function occurrences(ev, from, to, defTz) {
+  const st = ev.start.w, tz = ev.start.allDay ? defTz : ev.start.tz, r = ev.rrule;
+  const at = w => wallToUtc(w, tz), mk = ms => { const d = new Date(ms); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), h: st.h, mi: st.mi, s: st.s }; };
+  if (!r) return [st];
+  const out = [], interval = Math.max(1, +r.INTERVAL || 1), count = r.COUNT ? +r.COUNT : Infinity;
+  const u = r.UNTIL ? icsDate({ value: r.UNTIL, params: {} }, tz) : null, until = u ? (u.allDay ? at({ ...u.w, h: 23, mi: 59, s: 59 }) : wallToUtc(u.w, u.tz)) : Infinity;
+  const base = Date.UTC(st.y, st.m - 1, st.d), dow0 = new Date(base).getUTCDay();
+  const byday = r.BYDAY ? r.BYDAY.split(',').map(s => { const m = s.match(/^([+-]?\d+)?([A-Z]{2})$/); return m ? { n: m[1] ? +m[1] : 0, d: DAYS2.indexOf(m[2]) } : null; }).filter(x => x && x.d >= 0) : null;
+  const bymd = r.BYMONTHDAY ? r.BYMONTHDAY.split(',').map(Number) : null;
+  let n = 0, i0 = 0;
+  const period = r.FREQ === 'DAILY' ? DAY_MS : r.FREQ === 'WEEKLY' ? 7 * DAY_MS : 0;
+  if (period && count === Infinity) i0 = Math.max(0, Math.floor((from - base) / (period * interval)) - 1); // jump to near today for old repeats
+  for (let i = i0; i < i0 + 3000; i++) {
+    let cands = [];
+    if (r.FREQ === 'DAILY') cands = [base + i * interval * DAY_MS];
+    else if (r.FREQ === 'WEEKLY') {
+      const wk = base - ((dow0 + 6) % 7) * DAY_MS + i * interval * 7 * DAY_MS;
+      const ds = (byday && byday.length ? byday.map(b => b.d) : [dow0]).map(d => (d + 6) % 7).sort((a, b) => a - b);
+      cands = ds.map(d => wk + d * DAY_MS).filter(t => t >= base);
+    } else if (r.FREQ === 'MONTHLY' || r.FREQ === 'YEARLY') {
+      const yy = r.FREQ === 'YEARLY' ? st.y + i * interval : st.y + Math.floor((st.m - 1 + i * interval) / 12);
+      const mm = r.FREQ === 'YEARLY' ? st.m - 1 : (st.m - 1 + i * interval) % 12;
+      const dim = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
+      if (byday && byday.length) {
+        byday.forEach(b => {
+          const firstDow = new Date(Date.UTC(yy, mm, 1)).getUTCDay(), all = [];
+          for (let d = 1 + ((b.d - firstDow + 7) % 7); d <= dim; d += 7) all.push(d);
+          const pick = b.n > 0 ? [all[b.n - 1]] : b.n < 0 ? [all[all.length + b.n]] : all;
+          pick.forEach(d => { if (d) cands.push(Date.UTC(yy, mm, d)); });
+        });
+        cands.sort((a, b) => a - b);
+      } else (bymd || [st.d]).forEach(d => { const dd = d < 0 ? dim + d + 1 : d; if (dd >= 1 && dd <= dim) cands.push(Date.UTC(yy, mm, dd)); });
+      cands = cands.filter(t => t >= base);
+    } else return [st];
+    for (const c of cands) {
+      const w = mk(c), t = at(w);
+      if (t > until || n >= count || t > to) return out;
+      n++; out.push(w);
+    }
+  }
+  return out;
+}
+function expandEvents(raw, from, to, defTz) {
+  const moved = new Set();
+  raw.forEach(e => { if (e.recId && e.uid) moved.add(e.uid + '|' + wallToUtc(e.recId.w, e.recId.allDay ? defTz : e.recId.tz)); });
+  const out = [];
+  for (const e of raw) {
+    if (e.status === 'CANCELLED') continue;
+    const dur = durMs(e), tz = e.start.allDay ? defTz : e.start.tz;
+    const ex = new Set(e.exdates.map(d => wallToUtc(d.w, d.allDay ? defTz : d.tz)));
+    for (const w of (e.recId ? [e.start.w] : occurrences(e, from, to, defTz))) {
+      const start = wallToUtc(w, tz);
+      if (!e.recId && e.rrule && (ex.has(start) || ex.has(wallToUtc({ ...w, h: 0, mi: 0, s: 0 }, tz)) || moved.has(e.uid + '|' + start))) continue;
+      if (start + Math.max(dur, 1) < from || start > to) continue;
+      const day = `${w.y}-${String(w.m).padStart(2, '0')}-${String(w.d).padStart(2, '0')}`;
+      out.push({ id: (e.uid || e.title || 'ev').slice(0, 80) + '@' + start, title: (e.title || '(no title)').slice(0, 160), where: (e.where || '').slice(0, 200),
+        start, end: start + (dur || (e.start.allDay ? DAY_MS : 3600e3)), allDay: e.start.allDay, day });
+    }
+  }
+  return out.sort((a, b) => a.start - b.start).slice(0, 500);
+}
+async function calendarEvents(env, days, fresh) {
+  const cal = await getKV(env, 'cal', null);
+  if (!cal || !cal.url) return { connected: false, events: [] };
+  const now = Date.now(), cache = await getKV(env, 'calCache', null);
+  let raw = cache && cache.url === cal.url && now - cache.at < 5 * 60e3 && !fresh ? cache.text : null, err = '';
+  if (!raw) {
+    try {
+      const r = await fetch(cal.url.replace(/^webcal:/i, 'https:'), { headers: { 'User-Agent': 'MyDay-calendar/1.0' } });
+      if (!r.ok) throw new Error('Google answered ' + r.status);
+      raw = await r.text();
+      if (!/BEGIN:VCALENDAR/.test(raw)) throw new Error('That address is not a calendar (iCal) address.');
+      await putKV(env, 'calCache', { url: cal.url, at: now, text: raw.slice(0, 4e6) });
+    } catch (e) { err = String(e.message || e); raw = cache && cache.url === cal.url ? cache.text : ''; }
+  }
+  const tz = cal.tz || 'Asia/Dubai';
+  const events = raw ? expandEvents(parseIcs(raw, tz), now - DAY_MS, now + Math.min(90, days || 21) * DAY_MS, tz) : [];
+  return { connected: true, events, error: err, checked: err ? (cache && cache.at) || 0 : (cache && cache.url === cal.url && !fresh ? cache.at : now) };
+}
+// The app's own items as a calendar file that Google Calendar / iPhone Calendar can subscribe to.
+const icsEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsUtc = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+function icsFold(line) { const out = []; let s = line; while (s.length > 72) { out.push(s.slice(0, 72)); s = ' ' + s.slice(72); } out.push(s); return out.join('\r\n'); }
+function feedIcs(feed) {
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//My Day//Daily Manager//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'X-WR-CALNAME:My Day', 'X-WR-TIMEZONE:' + (feed.tz || 'Asia/Dubai'), 'REFRESH-INTERVAL;VALUE=DURATION:PT15M', 'X-PUBLISHED-TTL:PT15M'];
+  const stamp = icsUtc(feed.updated || Date.now());
+  (feed.items || []).forEach(x => {
+    L.push('BEGIN:VEVENT', 'UID:' + icsEsc(x.id) + '@my-day', 'DTSTAMP:' + stamp);
+    if (x.allDay) { const d = x.day.replace(/-/g, ''); const n = new Date(Date.UTC(+x.day.slice(0, 4), +x.day.slice(5, 7) - 1, +x.day.slice(8, 10) + 1)).toISOString().slice(0, 10).replace(/-/g, '');
+      L.push('DTSTART;VALUE=DATE:' + d, 'DTEND;VALUE=DATE:' + n, 'TRANSP:TRANSPARENT'); }
+    else L.push('DTSTART:' + icsUtc(x.start), 'DTEND:' + icsUtc(Math.max(x.end || 0, x.start + 15 * 60e3)));
+    L.push('SUMMARY:' + icsEsc(x.title));
+    if (x.where) L.push('LOCATION:' + icsEsc(x.where));
+    if (x.note) L.push('DESCRIPTION:' + icsEsc(x.note));
+    if (x.done) L.push('STATUS:CANCELLED');
+    L.push('END:VEVENT');
+  });
+  L.push('END:VCALENDAR');
+  return L.map(icsFold).join('\r\n') + '\r\n';
+}
+async function feedKey(env) {
+  let f = await getKV(env, 'feedKey', '');
+  if (!f) { f = b64u(crypto.getRandomValues(new Uint8Array(18))); await putKV(env, 'feedKey', f); }
+  return f;
 }
 
 async function vapidKeys(env, state) {
@@ -143,6 +318,12 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: h });
     const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...h, 'Content-Type': 'application/json' } });
     const url = new URL(req.url);
+    // The calendar feed is read by Google Calendar, which cannot send the key, so it has its own secret address.
+    if (/^\/feed\.ics$/.test(url.pathname) && req.method === 'GET') {
+      const f = await getKV(env, 'feedKey', '');
+      if (!f || url.searchParams.get('f') !== f) return new Response('Not found', { status: 404 });
+      return new Response(feedIcs(await getKV(env, 'feed', { items: [] })), { headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'max-age=300' } });
+    }
     const key = req.headers.get('X-Token') || url.searchParams.get('key');
     if (!env.TOKEN || key !== env.TOKEN) return json({ error: 'wrong key' }, 401);
     const path = url.pathname.replace(/\/+$/, '') || '/';
@@ -173,6 +354,25 @@ export default {
       const info = await nextInfo(env);
       return url.searchParams.get('format') === 'text' ? text(info.text) : json(info);
     }
+
+    // Google Calendar, both ways
+    if (path === '/calendar' && req.method === 'POST') {
+      const u = String(body.url || '').trim();
+      if (u && !/^(https|webcal):\/\/[^\s]+$/i.test(u)) return json({ error: 'That is not a calendar address.' }, 400);
+      await putKV(env, 'cal', u ? { url: u.slice(0, 600), tz: String(body.tz || 'Asia/Dubai').slice(0, 40) } : null);
+      if (!u) return json({ ok: true, connected: false });
+      const r = await calendarEvents(env, 21, true);
+      return r.error ? json({ error: r.error }, 400) : json({ ok: true, connected: true, count: r.events.length });
+    }
+    if (path === '/events') return json(await calendarEvents(env, Number(url.searchParams.get('days')) || 21, url.searchParams.get('fresh') === '1'));
+    if (path === '/feed' && req.method === 'POST' && Array.isArray(body.items)) {
+      const items = body.items.slice(0, 400).map(x => ({ id: String(x.id || '').slice(0, 60), title: String(x.title || '').slice(0, 160), where: String(x.where || '').slice(0, 200),
+        note: String(x.note || '').slice(0, 1000), start: Number(x.start) || 0, end: Number(x.end) || 0, allDay: !!x.allDay, day: String(x.day || '').slice(0, 10), done: !!x.done }))
+        .filter(x => x.id && (x.allDay ? /^\d{4}-\d{2}-\d{2}$/.test(x.day) : x.start > 0));
+      await putKV(env, 'feed', { tz: String(body.tz || 'Asia/Dubai').slice(0, 40), items, updated: Date.now() });
+      return json({ ok: true, count: items.length, feed: `${url.origin}/feed.ics?f=${await feedKey(env)}` });
+    }
+    if (path === '/feed') return json({ feed: `${url.origin}/feed.ics?f=${await feedKey(env)}` });
 
     const state = await loadState(env);
     if (path === '/key') return json({ publicKey: (await vapidKeys(env, state)).pub, devices: Object.keys(state.subs).length, reminders: state.reminders.length });
