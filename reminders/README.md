@@ -25,3 +25,13 @@ After updating `worker.js` in Cloudflare (Edit code → paste → Deploy), open 
 - **Widget**: the free Scriptable app plus `widgets/my-day-widget.js` gives a real Home Screen and Lock Screen widget with the next task and meeting.
 
 No new Cloudflare settings are needed; it uses the same KV, key and cron.
+
+## Google Calendar and "leave now" alerts
+
+The same worker also connects Google Calendar. After updating the worker code in Cloudflare (Workers → dm-reminders → Edit code → paste `worker.js` → Deploy), open the app → Settings:
+
+1. **See Google Calendar in My Day.** In Google Calendar on a computer: Settings → your calendar → Integrate calendar → copy **Secret address in iCal format**. Paste it in the app and tap Connect. Events show on Today, the timeline and the calendar, and the worker refreshes them every 5 minutes.
+2. **Put My Day in Google Calendar.** Tap Turn on, then **Add to Google Calendar** (or Add to iPhone Calendar). Site visits, meetings and tasks with a time appear in a "My Day" calendar. Google refreshes subscribed calendars on its own schedule, usually every few hours.
+3. **"Leave now" alerts.** Turn them on and choose to start from your location or an address. Drive times come from OpenStreetMap (place search by Nominatim, routes by OSRM), plus a traffic margin and 10 minutes to park. The alert arrives as a phone reminder.
+
+Endpoints: `POST /calendar {url}`, `GET /events?days=30`, `POST /feed {items}`, `GET /feed` (returns the feed address), and the public `GET /feed.ics?f=<feed key>` that calendars subscribe to.
